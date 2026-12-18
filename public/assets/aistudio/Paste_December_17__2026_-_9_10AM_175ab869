@@ -1,0 +1,541 @@
+🏦 MASTER PROMPT v4 — Heritage Capital Trust Enterprise Banking Platform
+
+Build a complete, production-ready, world-class online banking web application for "Heritage Capital Trust" (brand colors: deep blue #1e4b8f / #0a2a5e and gold #d4af37 / #fbbf24). The platform must be a fully functional, end-to-end banking system with a real Firebase/Firestore backend, real-time data propagation, Cloud Functions for all critical mutations, and an enterprise-grade hidden admin control plane fully wired to backend services, not just UI.
+
+CURRENCY STANDARD: USD is the sole global currency across the entire platform. All balances, transactions, loans, fees, statements, and receipts render in USD ($23,450.80). No multi-currency, no currency switcher, no FX rates anywhere.
+
+BRAND VOICE: Every label, message, and microcopy must read like a live, regulated financial institution. Zero "demo", "sample", "test", "placeholder", or "TODO" phrasing anywhere in UI, data, or notifications.
+
+ADMIN BACKEND MANDATE: The admin dashboard is not a UI shell. Every admin action must execute a real backend operation — Cloud Function call or Firestore transaction — that persists to the database, updates all affected documents atomically, logs to audit_logs, and propagates in real time to every connected customer client. No mocked state, no localStorage-only persistence, no fake buttons.
+
+---
+
+1. TECH STACK & ARCHITECTURE
+
+· Frontend: React 18 + TypeScript + Vite, Tailwind CSS, Framer Motion (fluid page/modal transitions), React Router v6 (nested + protected + role-guarded routes), Zustand (state), React Hook Form + Zod (validation), Recharts (data viz), i18next + react-i18next + i18next-browser-languagedetector (i18n), date-fns (locale-aware dates).
+· Backend (Firebase — fully configured, not simulated):
+  · Firebase Auth — email/password + Phone OTP + optional TOTP 2FA, custom claims (role: 'customer' | 'admin' | 'support').
+  · Firestore — real-time onSnapshot listeners on every customer-facing and admin-facing collection.
+  · Cloud Functions (Node 20, TypeScript) — all critical mutations (approvals, balance updates, loan disbursement, chat notifications, audit logging, rate limiting, receipt generation).
+  · Cloud Storage — KYC documents, transaction receipts, chat attachments, user avatars.
+  · FCM — push notifications for chat replies, transaction approvals, loan decisions.
+  · Hosting — deployed via Firebase Hosting with rewrite rules for SPA routing.
+· Voice: Web Speech API — SpeechSynthesis (TTS) + SpeechRecognition (STT), locale-matched to the user's selected language.
+· Design Language: Glassmorphism (semi-transparent cards, backdrop blur), soft blue-gold gradients, micro-interactions, skeleton loaders, toast notifications, WCAG AA accessibility, fully responsive (mobile → 4K). Feels like a billion-dollar bank — Chase Private Client / Revolut Ultra / Mercury tier.
+
+---
+
+2. BACKEND ARCHITECTURE (CLOUD FUNCTIONS — REAL, DEPLOYABLE, TYPED)
+
+All Cloud Functions are TypeScript, typed, with Firebase Admin SDK, and deployable via firebase deploy --only functions. Each function is idempotent, transactional, and audited.
+
+2.1 approveSignup (Callable Function — Admin Only)
+
+· Verifies request.auth.token.role === 'admin'.
+· Runs a Firestore transaction that:
+  1. Reads pending_signups/{signupId}.
+  2. Creates users/{uid} with auto-generated accountNumber (HCT + 8 random digits), kycStatus: 'approved', role: 'customer', status: 'active', initial accounts array (Checking, USD, $0.00).
+  3. Deletes the pending_signups/{signupId} document.
+  4. Writes audit_logs/{logId} with { adminId, action: 'approve_signup', target: uid, before, after, timestamp }.
+· Sends welcome email via SendGrid/Nodemailer and FCM push + in-app notification doc.
+· Returns { success: true, uid, accountNumber }.
+
+2.2 rejectSignup (Callable — Admin Only)
+
+· Transaction deletes pending_signups/{signupId}, writes audit log, sends rejection email with the admin's reason.
+
+2.3 approveTransaction (Callable — Admin Only)
+
+· Firestore transaction that atomically:
+  1. Reads pending_transactions/{txId} and the target user doc.
+  2. Checks sufficient balance (if debit) — rejects with INSUFFICIENT_FUNDS if not.
+  3. Updates users/{uid}.accounts[fromIndex].balance -= amount (or += for credit).
+  4. Moves the transaction to transactions/{txId} with status: 'completed', approvedBy, approvedAt, adminNote.
+  5. Deletes pending_transactions/{txId}.
+  6. Writes audit_logs/{logId}.
+· Real-time propagation: Because the customer listens via onSnapshot on transactions + users/{uid}, the balance and transaction list update on every open client instantly.
+· Fires FCM push + TTS trigger (via a notifications doc the client listens to).
+· Generates a PDF receipt to Cloud Storage and stores receiptUrl on the transaction.
+
+2.4 declineTransaction (Callable — Admin Only)
+
+· Transaction moves the pending tx to transactions/{txId} with status: 'declined', adminNote, approvedBy, approvedAt. No balance change. Audit log written. FCM + TTS notification sent.
+
+2.5 approveLoan (Callable — Admin Only)
+
+· Transaction that:
+  1. Reads pending_loans/{loanId}.
+  2. Credits loan.amount to the user's default account.
+  3. Creates loans/{loanId} with status: 'active', disbursedAt, and a computed repaymentSchedule (monthly installments using standard amortization formula).
+  4. Updates pending_loans/{loanId}.status = 'approved', reviewedBy, reviewedAt.
+  5. Writes audit log.
+· FCM + TTS: "Your loan of $[amount] has been approved and credited."
+
+2.6 declineLoan (Callable — Admin Only)
+
+· Updates pending_loans/{loanId}.status = 'declined', adminNote, audit log, notifies user.
+
+2.7 editUser (Callable — Admin Only)
+
+· Transaction that updates users/{uid} fields (name, email, status, balance). For balance edits, records before and after in audit_logs and creates an adjustment transaction in transactions (type: 'admin_adjustment') so the change is auditable and visible in the customer's history.
+· Cannot edit role to 'admin' unless the caller is the master admin.
+
+2.8 deleteUser (Callable — Admin Only)
+
+· Requires request.data.confirm === true and request.data.reason.
+· Marks users/{uid}.status = 'closed' (soft delete — never hard-delete financial records), disables Firebase Auth account, writes audit log. Hard-delete only via a separate purgeUserData function gated behind a second admin confirmation.
+
+2.9 createInternalUser (Callable — Admin Only)
+
+· Creates a support/admin user via Admin SDK createUser, sets custom claims, writes users/{uid} with the assigned role.
+
+2.10 resetUserPassword / resetUser2FA (Callable — Admin Only)
+
+· Generates a password reset link via Admin SDK or disables TOTP enrollment, audit-logged.
+
+2.11 updatePlatformSettings (Callable — Admin Only)
+
+· Writes platform_settings/global with validated payload (fees, limits, maintenanceMode, announcement, bank name, colors). Audit-logged. All clients listen to this doc — changes propagate in real time.
+
+2.12 sendChatMessage (Callable — Authenticated Users)
+
+· Writes to chats/{chatId}/messages/{msgId} with server timestamp, sender role, text, attachments.
+· Updates chats/{chatId}.lastMessage, unreadForAdmin (if sender is customer) or unreadForUser (if sender is agent).
+· Triggers FCM to the other party.
+· Rate-limited (max 30 messages/min per user via Firestore counter).
+
+2.13 openChatSession (Callable — Authenticated Users)
+
+· Creates chats/{chatId} if none exists for the user, writes the automatic system message: "A Heritage Capital Trust representative will be with you shortly. Your conversation is secure and encrypted."
+· Assigns the chat to the admin queue.
+
+2.14 closeChatSession (Callable — Admin Only)
+
+· Marks chats/{chatId}.status = 'closed', writes support_logs/{logId} with session duration, message count, resolution. Audit-logged.
+
+2.15 writeAuditLog (Internal helper — used by all admin callables)
+
+· Every mutation function calls this in the same transaction. Immutable — audit_logs/{logId} has no update/delete rule.
+
+2.16 rateLimit (Firestore-backed middleware used inside callables)
+
+· Sliding-window counter on rate_limits/{uid}_{action} — blocks excessive transfers, chat messages, and login attempts.
+
+2.17 syncExchangeRates — OMITTED (USD-only platform).
+
+2.18 generateStatementPDF (Callable — Authenticated Users)
+
+· Generates a monthly PDF statement for a user's account (using pdfkit or puppeteer), uploads to Cloud Storage, returns a signed download URL valid for 15 minutes.
+
+2.19 processScheduledPayments (Scheduled Function — every hour)
+
+· Reads scheduled_payments due within the next hour, creates corresponding pending transactions, notifies the user.
+
+2.20 fraudMonitor (Firestore Trigger on pending_transactions create)
+
+· Flags transactions above a configurable threshold or with unusual patterns → sets fraudFlag: true on the pending doc, sends an alert to the admin dashboard's real-time alerts panel.
+
+---
+
+3. FIRESTORE SECURITY RULES (DEPLOYABLE)
+
+```javascript
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.role == 'admin';
+    }
+    function isSupport() {
+      return request.auth != null && request.auth.token.role in ['admin', 'support'];
+    }
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin() || isSupport();
+      allow create: if false; // only via Cloud Functions
+      allow update: if isAdmin() || (isOwner(uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['role', 'kycStatus', 'status', 'accounts']));
+      allow delete: if false;
+    }
+
+    match /transactions/{txId} {
+      allow read: if isAdmin() || isSupport() ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if false; // Cloud Functions only
+    }
+
+    match /pending_transactions/{txId} {
+      allow read: if isAdmin() || isSupport() ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /pending_signups/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    match /pending_loans/{id} {
+      allow read: if isAdmin() ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /loans/{id} {
+      allow read: if isAdmin() || isSupport() ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /chats/{chatId} {
+      allow read: if isAdmin() || isSupport() ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if false; // Cloud Functions only
+    }
+
+    match /chats/{chatId}/messages/{msgId} {
+      allow read: if isAdmin() || isSupport() ||
+        (request.auth != null && get(/databases/$(database)/documents/chats/$(chatId)).data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /support_logs/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /audit_logs/{id} {
+      allow read: if isAdmin();
+      allow write: if false; // Cloud Functions only
+    }
+
+    match /platform_settings/{doc} {
+      allow read: if true;
+      allow write: if false; // Cloud Functions only
+    }
+
+    match /notifications/{uid}/items/{id} {
+      allow read, update: if isOwner(uid);
+      allow create, delete: if false;
+    }
+
+    match /contact_requests/{id} {
+      allow create: if true;
+      allow read: if isAdmin();
+    }
+
+    match /rate_limits/{id} {
+      allow read, write: if false; // Cloud Functions only
+    }
+  }
+}
+```
+
+---
+
+4. LANDING PAGE (Public, Marketing-Grade, Fully Populated)
+
+· Sticky nav — logo, links (Features, Security, Plans, About, Support), language selector, Sign In + Open Account CTAs, scroll-aware styling.
+· Hero — animated blue→gold gradient, headline "Banking Built for the Modern World", subheadline, dual CTAs, trust badges (256-bit encryption · ISO 27001 · Regulated · FDIC-insured).
+· Features grid — Instant Transfers, Smart Loans, Virtual Cards, Voice Banking, 24/7 Support, Wealth Management — each card has an icon, title, description, and a "Learn more" button opening a fully populated modal.
+· Security section — biometric auth, real-time fraud monitoring, encryption, regulatory compliance, downloadable security whitepaper (modal with real content).
+· Plans/Tiers — Personal, Premium, Private with comparison table, feature checkmarks, per-plan CTA routing into signup with plan preselected.
+· Testimonials carousel — auto-rotating, realistic customer quotes.
+· Trusted-by logos, FAQ accordion (8+ populated Q&As), Contact form (validated, writes to contact_requests), rich footer.
+· Language selector auto-detects browser locale; switching re-renders instantly (RTL for Arabic).
+· Smooth Framer Motion transitions landing → auth.
+
+---
+
+5. AUTHENTICATION & KYC ONBOARDING
+
+· Sign In — Email + password (Firebase Auth), Forgot Password (wired email reset), Voice Sign In (STT), remember-me, biometric hint. Rate-limited via Cloud Function.
+· Sign Up (6-step wizard, progress bar, Framer Motion):
+  1. Personal Info (name, DOB, national ID masked/validated)
+  2. Contact (email, phone with Firebase Phone OTP inline)
+  3. Language Preference (auto-detected, confirmable)
+  4. Address & Employment
+  5. Account Type (Personal/Premium/Private; Checking/Savings)
+  6. KYC Documents (Cloud Storage upload, camera capture, thumbnails, progress)
+  · Review & Submit → writes pending_signups → status pending_verification.
+· Admin approval → approveSignup Cloud Function creates the user doc, sends welcome email + FCM, and the customer sees their account in real time.
+· Voice welcome on first dashboard load — TTS in the user's language: "Welcome to Heritage Capital Trust, [Name]. Your account is now active."
+· Session management — auth state persisted, 15-min idle warning, auto-logout, protected routes.
+
+---
+
+6. CUSTOMER DASHBOARD (Real-Time, Fully Populated)
+
+· Header — logo (triple-click → hidden admin login modal), avatar + menu, notification bell (unread count from notifications/{uid}/items), language switcher, logout.
+· Overview:
+  · Balance card — mask/unmask toggle (persisted), animated rollup, USD formatting.
+  · Quick actions — Transfer, Deposit, Pay Bills, Apply for Loan, Request Card, Chat Support.
+  · Recent transactions — live onSnapshot on transactions filtered by userId.
+  · Spending chart — Recharts donut + monthly trend.
+  · Upcoming payments.
+· Accounts page — per-account USD balances, IBAN/account number copyable, PDF statements via generateStatementPDF Cloud Function, account-detail inner modal.
+· Transfer flow (multi-step modal):
+  1. From-account, recipient (saved + new), amount, note.
+  2. Review — fee, total debit, arrival estimate.
+  3. Confirm — optional voice confirm (TTS + STT).
+  4. Submit → calls createPendingTransaction Cloud Function (not direct Firestore write — enforced by rules).
+  5. Real-time status: "Pending Approval" → "Completed" the instant admin approves, with toast + TTS.
+· Transactions page — full history, search, filters, CSV export, detail modal with PDF receipt download.
+· Loans & Credit Cards:
+  · Application wizard (product, amount, term, purpose, income, employment) + document upload → calls submitLoanApplication Cloud Function.
+  · Real-time status via onSnapshot on pending_loans/{id}.
+  · Approval → balance updates, repayment schedule, TTS notification.
+  · Active loans view — remaining balance, next payment, amortization table.
+· Bills & Payments — saved payees, scheduled payments, history.
+· Cards — virtual card (masked PAN, reveal requires re-auth), freeze/unfreeze, limits, per-card tx.
+· Settings — profile edit, password change, TOTP 2FA, notification prefs, language, privacy, close-account request (admin ticket).
+
+---
+
+7. VOICE SUPPORT (Localized TTS + STT)
+
+TTS triggers at key moments, in the user's language:
+
+· Sign-in: "Welcome back, [Name]. Your balance is [spoken or masked]."
+· Transaction success: "Transfer of [amount] to [recipient] has been completed."
+· Transaction declined: "Your transaction was declined. Please review the details or contact support."
+· Loan approval: "Your loan of [amount] has been approved and credited."
+· Chat notification: "You have a new message from Heritage Capital Trust support."
+· Floating voice assistant widget — STT commands ("check balance", "transfer money", "pay a bill", "open support chat") routed to the correct flow.
+
+---
+
+8. CUSTOMER SUPPORT CHAT (Floating Icon → Admin-Backed, Real-Time)
+
+· Floating chat icon (bottom-right, gold, pulse on unread).
+· Open chat → calls openChatSession Cloud Function → automatic system message: "A Heritage Capital Trust representative will be with you shortly. Your conversation is secure and encrypted."
+· Real-time messaging via onSnapshot on chats/{chatId}/messages. Messages sent via sendChatMessage Cloud Function (rate-limited, server-timestamped, FCM-triggered).
+· Beep sound (Web Audio API) + toast + TTS on admin reply.
+· Chat history persisted; resume conversations.
+
+Admin side:
+
+· Live queue — sorted by unread/time, customer name, last message preview, unread badge.
+· Thread view — full conversation, reply box (via sendChatMessage with senderRole: 'admin'), canned responses, escalate/tag/close.
+· Close session → closeChatSession writes support_logs, audit-logged.
+· Instant delivery to customer.
+
+---
+
+9. HIDDEN ADMIN DASHBOARD (Triple-Click Logo + Auth + Full Backend)
+
+Access: Triple-click logo → modal → Admin / Admin111 (hardcoded master + Firestore role === 'admin' claim for additional admins). On login, signInWithCustomToken sets the role claim so all callable functions pass isAdmin() checks.
+
+Every module below is backed by real Cloud Functions and Firestore transactions — no UI-only shells.
+
+9.1 Dashboard Overview
+
+· KPIs from aggregations: total deposits, active users, pending approvals count, transaction volume, chat activity.
+· Recharts visualizations.
+· Real-time alerts panel — onSnapshot on pending_transactions where fraudFlag === true.
+
+9.2 Pending KYC / Signups
+
+· List from onSnapshot on pending_signups.
+· Document viewer (signed URLs from Cloud Storage).
+· Approve → approveSignup callable → new user created, welcome sent, audit logged.
+· Reject → rejectSignup callable with mandatory reason.
+
+9.3 Pending Transactions
+
+· List from onSnapshot on pending_transactions.
+· Filters by user, amount, date, fraud flag.
+· Approve → approveTransaction callable (atomic balance update, transaction move, receipt PDF, audit, FCM, TTS).
+· Decline → declineTransaction callable with mandatory note (shown to customer).
+· Real-time propagation: customer sees status flip within milliseconds via their onSnapshot listeners.
+
+9.4 Pending Loans
+
+· List from onSnapshot on pending_loans.
+· Approve → approveLoan callable (credits funds, generates repayment schedule, audit, FCM, TTS).
+· Decline → declineLoan callable with reason.
+
+9.5 User Management (Full CRUD — Backed by Cloud Functions)
+
+· List/search/filter from onSnapshot on users.
+· View full profile + accounts + transactions + chats (all read-only views).
+· Edit (name, email, status, balance) → editUser callable; balance edits create an admin_adjustment transaction visible to the customer.
+· Create internal user → createInternalUser callable.
+· Delete → deleteUser callable (soft delete + auth disable); requires confirmation modal + reason.
+· Reset password / 2FA → dedicated callables.
+· Freeze/unfreeze → editUser with status: 'frozen' | 'active'.
+· Every change is audit-logged.
+
+9.6 Transactions Management
+
+· System-wide view from onSnapshot on transactions (paginated).
+· Filters: user, type, status, date range, amount.
+· Manual adjustment → editUser (balance) with mandatory note; creates an admin_adjustment transaction.
+· Refund → refundTransaction callable (reverses the transaction, creates a mirror credit, audit-logs).
+· Receipt regeneration → regenerateReceipt callable.
+
+9.7 Loans Management
+
+· All loans from onSnapshot on loans.
+· Edit terms (interest rate, term length) → editLoan callable.
+· Manage repayments (mark installment paid) → recordLoanPayment callable.
+· Mark defaulted → defaultLoan callable.
+
+9.8 Chat Support Console
+
+· Live queue + threads (per §8).
+· All sends via sendChatMessage callable.
+· Close via closeChatSession callable → support_logs entry.
+
+9.9 Platform Settings
+
+· Form editing platform_settings/global (bank name, brand colors, fees, transfer limits, maintenance mode, feature flags, T&C, announcement banner).
+· Save → updatePlatformSettings callable. All clients listen to this doc — changes propagate in real time across every connected customer session.
+
+9.10 Audit Log
+
+· onSnapshot on audit_logs — filterable by admin, action, target, date.
+· Immutable — write-only by Cloud Functions.
+· Export CSV via exportAuditLogs callable (signed URL).
+
+9.11 Reports
+
+· Generate → generateReport callable (type: deposits | loans | users | chat) — builds CSV/PDF in Cloud Storage, returns signed URL. Audit-logged.
+
+---
+
+10. FIRESTORE DATA MODEL
+
+```
+users/{uid}: {
+  uid, name, email, phone, dob, address, employment,
+  role: 'customer' | 'admin' | 'support',
+  kycStatus: 'pending' | 'approved' | 'rejected',
+  preferredLanguage: 'en' | 'es' | 'fr' | 'de' | 'ar' | 'zh' | 'pt' | 'hi',
+  accounts: [{ accountId, type, number, iban, balance }],
+  preferences: { language, balanceMasked, voiceEnabled },
+  status: 'active' | 'frozen' | 'closed',
+  createdAt, updatedAt, lastLogin
+}
+
+transactions/{txId}: {
+  userId, fromAccountId, recipientName, recipientAccount,
+  amount, fee, note, category,
+  type: 'credit' | 'debit' | 'transfer' | 'loan_disbursement' |
+        'bill_payment' | 'admin_adjustment' | 'refund',
+  status: 'pending' | 'approved' | 'declined' | 'completed' | 'failed',
+  adminNote, approvedBy, approvedAt, createdAt,
+  receiptUrl, fraudFlag, relatedTxId
+}
+
+pending_transactions/{txId}: {
+  userId, fromAccountId, recipientName, recipientAccount,
+  amount, fee, note, type, status: 'pending', createdAt,
+  fraudFlag, fraudReason
+}
+
+pending_signups/{id}: {
+  name, email, kycDocs[], preferredLanguage,
+  status: 'pending' | 'approved' | 'rejected',
+  reviewedBy, reviewedAt, submittedAt
+}
+
+pending_loans/{id}: {
+  userId, product, amount, term, purpose, income,
+  docs[], status, adminNote, reviewedBy, reviewedAt, createdAt
+}
+
+loans/{loanId}: {
+  userId, ...pending_loans fields,
+  status: 'active' | 'paid' | 'defaulted',
+  repaymentSchedule: [{ dueDate, amount, paid, paidAt }],
+  disbursedAt, interestRate
+}
+
+chats/{chatId}: {
+  userId, agentId, status: 'open' | 'closed', createdAt,
+  lastMessage, unreadForUser, unreadForAdmin
+}
+
+chats/{chatId}/messages/{msgId}: {
+  senderId, senderRole: 'customer' | 'admin' | 'support' | 'system',
+  text, attachments[], readBy, createdAt
+}
+
+support_logs/{logId}: {
+  chatId, userId, agentId, sessionStart, sessionEnd,
+  messageCount, resolution
+}
+
+notifications/{uid}/items/{id}: {
+  type, title, body, read, createdAt, link
+}
+
+contact_requests/{id}: {
+  name, email, subject, message, createdAt
+}
+
+platform_settings/global: {
+  bankName, colors, fees, limits, maintenanceMode,
+  announcement, featureFlags, termsAndConditions, updatedAt, updatedBy
+}
+
+audit_logs/{logId}: {
+  adminId, action, target, before, after, timestamp
+}
+
+rate_limits/{id}: {
+  window, count, expiresAt
+}
+
+scheduled_payments/{id}: {
+  userId, payee, amount, dueDate, status
+}
+```
+
+---
+
+11. NOTIFICATIONS, REAL-TIME & UX POLISH
+
+· In-app notification center — bell icon, unread badge from notifications/{uid}/items, mark-as-read (allowed by rules), real-time.
+· Toast system — every action (success/error/info), auto-dismiss.
+· FCM push — wired.
+· Skeleton loaders on every fetch; empty states with illustrations + CTAs.
+· Error boundaries, graceful fallbacks, optimistic UI with rollback.
+· Smooth route + modal transitions (Framer Motion AnimatePresence), modal stack with focus trap + ESC handling.
+· ⌘K command palette.
+· Locale-aware formatting (dates, numbers) via Intl.* and date-fns locales.
+· Accessibility — ARIA labels, keyboard nav, focus management, WCAG AA contrast.
+
+---
+
+12. SECURITY, COMPLIANCE & QUALITY BAR
+
+· Firebase Auth (email/password + phone OTP + TOTP 2FA), custom claims for role.
+· Firestore rules enforce least privilege — all mutations flow through Cloud Functions.
+· Sensitive fields masked by default; reveal requires re-auth.
+· Client + server validation (Zod + Cloud Function validation).
+· Rate limiting on transfers, chat, and login via rate_limits collection.
+· Zero console errors, zero broken links, zero "TODO"/"demo"/"sample" text.
+· Lighthouse ≥ 90 (performance, accessibility, best practices).
+· Code organized: /components, /pages, /hooks, /services/firebase, /store, /locales, /utils, /types, /functions/src.
+
+---
+
+13. DELIVERABLE EXPECTATIONS
+
+Generate the complete, runnable, deployable codebase including:
+
+· README.md — Firebase project setup, env vars (.env.local, Functions env), deploy steps (firebase deploy --only functions,hosting,firestore:rules,firestore:indexes), admin bootstrap instructions.
+· Frontend app — full React + TS + Vite project with all pages, modals, inner modals, forms, and flows implemented.
+· functions/src/ — all Cloud Functions listed in §2, TypeScript, typed, with helpers, transactional guarantees, and audit logging.
+· firestore.rules — complete rules from §3.
+· firestore.indexes.json — composite indexes for queries used in the app (transactions by userId+status+createdAt, pending_transactions by userId, audit_logs by timestamp, etc.).
+· Seed script (scripts/seed.ts) — creates the master admin (Admin/Admin111) with custom claims via Admin SDK, sets platform_settings/global with brand colors and default fees. No user-facing demo content.
+· All locale JSON files populated (en, es, fr, de, ar, zh, pt, hi) with full translation coverage including voice phrases and error messages.
+· Every admin action calls a real Cloud Function — no localStorage-only state, no fake buttons, no mocked approvals. Real database persistence, real atomic transactions, real audit trail, real-time propagation to every connected client.
+· The final result must be indistinguishable from a production bank's web app — from landing page → KYC onboarding → daily banking → loan lifecycle → support chat → hidden admin control plane, all rendered in USD with world-class polish and a rock-solid backend.

@@ -1,0 +1,602 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.email == 'joancdy@gmail.com'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'de264917@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSupport() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/support_agents/$(request.auth.uid))
+      );
+    }
+
+    function isActiveCustomer(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)) &&
+        get(/databases/$(database)/documents/users/$(uid)).data.status == 'active';
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'role', 'kycStatus',
+          'preferredLanguage', 'accounts', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'name', 'email', 'phone', 'dob', 'address', 'employment',
+          'tier', 'role', 'kycStatus', 'preferredLanguage', 'accounts',
+          'preferences', 'totpEnabled', 'status', 'createdAt', 'updatedAt', 'lastLogin'
+        ]) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.role in ['customer', 'admin', 'support'] &&
+        data.kycStatus in ['pending', 'approved', 'rejected'] &&
+        data.preferredLanguage in ['en', 'es', 'fr', 'de', 'ar', 'zh', 'pt', 'hi'] &&
+        data.status in ['active', 'frozen', 'closed'] &&
+        data.accounts is list && data.accounts.size() >= 1 && data.accounts.size() <= 10 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('username' in data) || (data.username is string && data.username.size() >= 2 && data.username.size() <= 60)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('dob' in data) || (data.dob is string && data.dob.size() <= 20)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('employment' in data) || (data.employment is string && data.employment.size() <= 160)) &&
+        (!('tier' in data) || data.tier in ['Personal', 'Premium', 'Private']) &&
+        (!('totpEnabled' in data) || data.totpEnabled is bool) &&
+        (!('preferences' in data) || data.preferences is map);
+    }
+
+    function isValidRegistry(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPendingSignup(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'tier', 'accountType',
+          'preferredLanguage', 'status', 'submittedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'phone', 'dob', 'nationalIdMasked',
+          'address', 'employment', 'tier', 'accountType', 'preferredLanguage',
+          'kycDocs', 'status', 'rejectionReason', 'reviewedBy', 'submittedAt', 'reviewedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.tier in ['Personal', 'Premium', 'Private'] &&
+        data.accountType in ['Checking', 'Savings'] &&
+        data.preferredLanguage in ['en', 'es', 'fr', 'de', 'ar', 'zh', 'pt', 'hi'] &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.submittedAt is timestamp &&
+        (!('kycDocs' in data) || (data.kycDocs is list && data.kycDocs.size() <= 6)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500));
+    }
+
+    function isValidPendingTransaction(data) {
+      return data.keys().hasAll([
+          'userId', 'fromAccountId', 'recipientName', 'recipientAccount',
+          'amount', 'fee', 'type', 'status', 'fraudFlag', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'fromAccountId', 'recipientName', 'recipientAccount',
+          'amount', 'fee', 'note', 'category', 'type', 'status',
+          'fraudFlag', 'fraudReason', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.fromAccountId is string && data.fromAccountId.size() >= 1 && data.fromAccountId.size() <= 64 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 140 &&
+        data.recipientAccount is string && data.recipientAccount.size() >= 1 && data.recipientAccount.size() <= 64 &&
+        data.amount is number && data.amount > 0 && data.amount <= 500000000 &&
+        data.fee is number && data.fee >= 0 && data.fee <= 50000 &&
+        data.type in ['credit', 'debit', 'transfer', 'bill_payment'] &&
+        data.status == 'pending' &&
+        data.fraudFlag is bool &&
+        data.createdAt is timestamp &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+        (!('fraudReason' in data) || (data.fraudReason is string && data.fraudReason.size() <= 240));
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'userId', 'fromAccountId', 'recipientName', 'amount',
+          'fee', 'type', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'fromAccountId', 'recipientName', 'recipientAccount',
+          'amount', 'fee', 'note', 'category', 'type', 'status',
+          'adminNote', 'approvedBy', 'fraudFlag', 'relatedTxId', 'receiptNumber',
+          'createdAt', 'approvedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.fromAccountId is string && data.fromAccountId.size() >= 1 && data.fromAccountId.size() <= 64 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 140 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+        data.fee is number && data.fee >= 0 && data.fee <= 50000 &&
+        data.type in ['credit', 'debit', 'transfer', 'loan_disbursement', 'bill_payment', 'admin_adjustment', 'refund'] &&
+        data.status in ['completed', 'declined', 'failed'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPendingLoan(data) {
+      return data.keys().hasAll([
+          'userId', 'product', 'amount', 'termMonths',
+          'purpose', 'annualIncome', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'product', 'amount', 'termMonths', 'interestRate',
+          'purpose', 'annualIncome', 'employmentStatus', 'docs',
+          'status', 'adminNote', 'reviewedBy', 'createdAt', 'reviewedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.product in ['Personal Term Loan', 'Private Credit Line', 'Commercial Bridge Facility', 'Mortgage Refinance'] &&
+        data.amount is number && data.amount >= 500 && data.amount <= 5000000 &&
+        data.termMonths is number && data.termMonths >= 6 && data.termMonths <= 360 &&
+        data.purpose is string && data.purpose.size() >= 3 && data.purpose.size() <= 300 &&
+        data.annualIncome is number && data.annualIncome >= 0 &&
+        data.status in ['pending', 'approved', 'declined'] &&
+        data.createdAt is timestamp &&
+        (!('docs' in data) || (data.docs is list && data.docs.size() <= 6));
+    }
+
+    function isValidLoan(data) {
+      return data.keys().hasAll([
+          'userId', 'product', 'amount', 'remainingBalance', 'termMonths',
+          'interestRate', 'monthlyPayment', 'status', 'repaymentSchedule', 'disbursedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'product', 'amount', 'remainingBalance', 'termMonths',
+          'interestRate', 'monthlyPayment', 'purpose', 'status', 'repaymentSchedule', 'disbursedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.product is string && data.product.size() >= 2 && data.product.size() <= 80 &&
+        data.amount is number && data.amount > 0 &&
+        data.remainingBalance is number && data.remainingBalance >= 0 &&
+        data.termMonths is number && data.termMonths >= 6 && data.termMonths <= 360 &&
+        data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 50 &&
+        data.monthlyPayment is number && data.monthlyPayment >= 0 &&
+        data.status in ['active', 'paid', 'defaulted'] &&
+        data.repaymentSchedule is list && data.repaymentSchedule.size() >= 1 && data.repaymentSchedule.size() <= 60 &&
+        data.disbursedAt is timestamp;
+    }
+
+    function isValidCard(data) {
+      return data.keys().hasAll([
+          'userId', 'accountId', 'cardholderName', 'last4',
+          'expiry', 'tier', 'status', 'dailyLimit', 'monthlyLimit', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'accountId', 'cardType', 'cardholderName', 'last4', 'maskedPan',
+          'expiry', 'tier', 'status', 'dailyLimit', 'monthlyLimit', 'spentMonth', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 64 &&
+        (!('cardType' in data) || data.cardType in ['debit', 'credit']) &&
+        data.cardholderName is string && data.cardholderName.size() >= 1 && data.cardholderName.size() <= 120 &&
+        data.last4 is string && data.last4.size() == 4 && data.last4.matches('^[0-9]{4}$') &&
+        data.expiry is string && data.expiry.size() >= 4 && data.expiry.size() <= 10 &&
+        data.tier in ['Personal', 'Premium', 'Private'] &&
+        data.status in ['active', 'frozen'] &&
+        data.dailyLimit is number && data.dailyLimit >= 100 && data.dailyLimit <= 1000000 &&
+        data.monthlyLimit is number && data.monthlyLimit >= 500 && data.monthlyLimit <= 5000000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidScheduledPayment(data) {
+      return data.keys().hasAll([
+          'userId', 'fromAccountId', 'payeeName', 'amount',
+          'dueDate', 'frequency', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'fromAccountId', 'payeeName', 'payeeCategory',
+          'accountRef', 'amount', 'dueDate', 'frequency', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.fromAccountId is string && data.fromAccountId.size() >= 1 && data.fromAccountId.size() <= 64 &&
+        data.payeeName is string && data.payeeName.size() >= 1 && data.payeeName.size() <= 140 &&
+        data.amount is number && data.amount > 0 && data.amount <= 500000 &&
+        data.dueDate is string && data.dueDate.size() >= 4 && data.dueDate.size() <= 32 &&
+        data.frequency in ['once', 'monthly', 'quarterly'] &&
+        data.status in ['scheduled', 'paid', 'paused'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChat(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'status', 'unreadForUser',
+          'unreadForAdmin', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'agentId', 'status',
+          'lastMessage', 'unreadForUser', 'unreadForAdmin', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        data.status in ['open', 'closed'] &&
+        data.unreadForUser is number && data.unreadForUser >= 0 &&
+        data.unreadForAdmin is number && data.unreadForAdmin >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 500));
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderRole', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'senderRole', 'senderName', 'text', 'createdAt']) &&
+        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.senderRole in ['customer', 'admin', 'support', 'system'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['type', 'title', 'body', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['type', 'title', 'body', 'read', 'link', 'createdAt']) &&
+        data.type in ['transaction', 'loan', 'kyc', 'chat', 'security', 'system'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+        data.read is bool &&
+        data.createdAt is timestamp &&
+        (!('link' in data) || (data.link is string && data.link.size() <= 120));
+    }
+
+    function isValidContactRequest(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'subject', 'message', 'createdAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 2000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll([
+          'bankName', 'wireFeeUsd', 'achFeeUsd', 'dailyTransferLimitUsd',
+          'fraudAlertThresholdUsd', 'maintenanceMode', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'bankName', 'primaryColor', 'accentColor', 'wireFeeUsd', 'achFeeUsd',
+          'dailyTransferLimitUsd', 'fraudAlertThresholdUsd', 'maintenanceMode',
+          'announcement', 'termsAndConditions', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 100 &&
+        data.wireFeeUsd is number && data.wireFeeUsd >= 0 && data.wireFeeUsd <= 500 &&
+        data.achFeeUsd is number && data.achFeeUsd >= 0 && data.achFeeUsd <= 100 &&
+        data.dailyTransferLimitUsd is number && data.dailyTransferLimitUsd >= 100 &&
+        data.fraudAlertThresholdUsd is number && data.fraudAlertThresholdUsd >= 100 &&
+        data.maintenanceMode is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['adminId', 'action', 'target', 'summary', 'timestamp']) &&
+        data.keys().hasOnly([
+          'adminId', 'adminEmail', 'action', 'target',
+          'summary', 'beforeState', 'afterState', 'timestamp'
+        ]) &&
+        isValidId(data.adminId) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.target is string && data.target.size() >= 1 && data.target.size() <= 180 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        data.timestamp is timestamp;
+    }
+
+    // Users Collection (PII isolated to owner, admin, and support)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (
+        isOwner(uid) ||
+        isSupport() ||
+        (isSignedIn() && uid == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      );
+      allow list: if isSupport() || (isVerified() && resource.data.uid == request.auth.uid);
+      allow create: if isVerified() && isValidId(uid) && isValidUserProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(uid) &&
+          incoming().uid == request.auth.uid &&
+          incoming().role == 'customer' &&
+          incoming().status == 'active' &&
+          incoming().kycStatus == 'approved' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time
+        )
+      );
+      allow update: if isVerified() && isValidId(uid) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(uid) &&
+            incoming().role == existing().role &&
+            incoming().kycStatus == existing().kycStatus &&
+            incoming().status == existing().status &&
+            incoming().accounts == existing().accounts &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'name', 'phone', 'address', 'employment', 'preferredLanguage',
+              'preferences', 'totpEnabled', 'updatedAt', 'lastLogin'
+            ])
+          )
+        );
+      allow delete: if isValidId(uid) && (
+        (isAdmin() && uid != request.auth.uid) ||
+        (isSignedIn() && uid == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      );
+    }
+
+    // Role Registries
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidRegistry(incoming()) && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /support_agents/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidRegistry(incoming()) && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Pending Signups / KYC Onboarding
+    match /pending_signups/{signupId} {
+      allow get: if isValidId(signupId) && ((isSignedIn() && request.auth.uid == signupId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(signupId) && isValidPendingSignup(incoming()) &&
+        signupId == request.auth.uid &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().submittedAt == request.time;
+      allow update: if isSignedIn() && isValidId(signupId) && isValidPendingSignup(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().submittedAt == existing().submittedAt && (
+          isAdmin() || (
+            request.auth.uid == signupId &&
+            existing().status == 'rejected' &&
+            incoming().status == 'pending'
+          )
+        );
+      allow delete: if isAdmin() && isValidId(signupId);
+    }
+
+    // Pending Transactions
+    match /pending_transactions/{txId} {
+      allow get: if isValidId(txId) && (isSupport() || (isVerified() && existing().userId == request.auth.uid));
+      allow list: if isSupport() || (isVerified() && resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(txId) && isValidPendingTransaction(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isActiveCustomer(request.auth.uid);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // Settled & Declined Ledger Transactions (Atomic onboarding batch or Admin CRUD)
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (
+        isSupport() ||
+        (isVerified() && existing().userId == request.auth.uid) ||
+        (isSignedIn() && existing().userId == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      );
+      allow list: if isSupport() || (isVerified() && (
+        resource.data.userId == request.auth.uid ||
+        (resource.data.userId == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      ));
+      allow create: if isVerified() && isValidId(txId) && isValidTransaction(incoming()) && (
+        isAdmin() || (
+          incoming().userId == request.auth.uid &&
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        )
+      );
+      allow update: if isAdmin() && isValidId(txId) && isValidTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(txId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().userId == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      );
+    }
+
+    // Pending Loans
+    match /pending_loans/{loanId} {
+      allow get: if isValidId(loanId) && (isAdmin() || (isVerified() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(loanId) && isValidPendingLoan(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        isActiveCustomer(request.auth.uid);
+      allow update: if isAdmin() && isValidId(loanId) && isValidPendingLoan(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'pending';
+      allow delete: if isAdmin() && isValidId(loanId);
+    }
+
+    // Active & Historical Loans
+    match /loans/{loanId} {
+      allow get: if isValidId(loanId) && (isSupport() || (isVerified() && existing().userId == request.auth.uid));
+      allow list: if isSupport() || (isVerified() && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() && isValidId(loanId) && isValidLoan(incoming());
+      allow update: if isAdmin() && isValidId(loanId) && isValidLoan(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().disbursedAt == existing().disbursedAt;
+      allow delete: if false;
+    }
+
+    // Virtual & Private Cards
+    match /cards/{cardId} {
+      allow get: if isValidId(cardId) && (
+        isSupport() ||
+        (isVerified() && existing().userId == request.auth.uid) ||
+        (isSignedIn() && existing().userId == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      );
+      allow list: if isSupport() || (isVerified() && (
+        resource.data.userId == request.auth.uid ||
+        (resource.data.userId == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      ));
+      allow create: if isVerified() && isValidId(cardId) && isValidCard(incoming()) &&
+        (isAdmin() || incoming().userId == request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(cardId) && isValidCard(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'dailyLimit', 'monthlyLimit'])
+          )
+        );
+      allow delete: if isValidId(cardId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().userId == 'client_joanreeves' && request.auth.token.email == 'joancdy@gmail.com')
+      );
+    }
+
+    // Scheduled Bill Payments
+    match /scheduled_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isSupport() || (isVerified() && existing().userId == request.auth.uid));
+      allow list: if isSupport() || (isVerified() && resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(paymentId) && isValidScheduledPayment(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(paymentId) && isValidScheduledPayment(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'dueDate', 'amount'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(paymentId) && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    // Support Chat Threads & Messages (Master Gate via parent chat doc)
+    match /chats/{chatId} {
+      allow get: if isValidId(chatId) && (isSupport() || (isVerified() && existing().userId == request.auth.uid));
+      allow list: if isSupport() || (isVerified() && resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(chatId) && isValidChat(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(chatId) && isValidChat(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isSupport() || (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessage', 'unreadForUser', 'unreadForAdmin', 'updatedAt', 'status'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow get, list: if isSupport() || (
+          isVerified() &&
+          get(/databases/$(database)/documents/chats/$(chatId)).data.userId == request.auth.uid
+        );
+        allow create: if isVerified() && isValidId(msgId) && isValidChatMessage(incoming()) &&
+          incoming().createdAt == request.time && (
+            (isSupport() && incoming().senderRole in ['admin', 'support', 'system']) ||
+            (get(/databases/$(database)/documents/chats/$(chatId)).data.userId == request.auth.uid &&
+             incoming().senderId == request.auth.uid &&
+             incoming().senderRole in ['customer', 'system'])
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // Closed Support Logs
+    match /support_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isSupport() && isValidId(logId) &&
+        incoming().keys().hasAll(['chatId', 'userId', 'agentId', 'messageCount', 'resolution', 'sessionEnd']) &&
+        incoming().keys().hasOnly(['chatId', 'userId', 'agentId', 'messageCount', 'resolution', 'sessionEnd']) &&
+        incoming().resolution is string && incoming().resolution.size() <= 500 &&
+        incoming().sessionEnd == request.time;
+      allow update, delete: if false;
+    }
+
+    // User Notification Inbox
+    match /notifications/{uid}/items/{itemId} {
+      allow get, list: if isOwner(uid) || isAdmin();
+      allow create: if isVerified() && isValidId(itemId) && isValidNotification(incoming()) &&
+        incoming().createdAt == request.time && (isAdmin() || isOwner(uid));
+      allow update: if isOwner(uid) && isValidId(itemId) && isValidNotification(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isOwner(uid) && isValidId(itemId);
+    }
+
+    // Public Contact Inquiries
+    match /contact_requests/{reqId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(reqId) && isValidContactRequest(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(reqId);
+    }
+
+    // Platform Global Settings
+    match /platform_settings/{docId} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(docId) && isValidPlatformSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Immutable Audit Logs
+    match /audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().timestamp == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

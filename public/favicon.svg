@@ -1,0 +1,29 @@
+<svg width="512" height="512" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="hctNavy" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06152D" />
+      <stop offset="55%" stop-color="#0A2A5E" />
+      <stop offset="100%" stop-color="#1E4B8F" />
+    </linearGradient>
+    <linearGradient id="hctGold" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B48A1E" />
+      <stop offset="50%" stop-color="#D4AF37" />
+      <stop offset="100%" stop-color="#F0D06B" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#hctNavy)" />
+  <path
+    d="M32 8L53 16.2V30.8C53 44.2 44.2 54.4 32 57.6C19.8 54.4 11 44.2 11 30.8V16.2L32 8Z"
+    fill="url(#hctNavy)"
+    stroke="url(#hctGold)"
+    stroke-width="2.75"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M23.5 22.5V41.5M40.5 22.5V41.5M23.5 32H40.5"
+    stroke="url(#hctGold)"
+    stroke-width="3.5"
+    stroke-linecap="round"
+  />
+  <circle cx="32" cy="15.5" r="1.75" fill="#F0D06B" />
+</svg>

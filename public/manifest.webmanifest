@@ -1,0 +1,20 @@
+{
+  "name": "Heritage Capital Trust — Private & Institutional USD Banking",
+  "short_name": "Heritage Trust",
+  "description": "Manage USD checking, high-yield treasury savings, private credit lines, and corporate cards with Heritage Capital Trust’s regulated online banking platform.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0A2A5E",
+  "orientation": "portrait-primary",
+  "categories": ["finance", "business"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

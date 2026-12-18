@@ -1,0 +1,59 @@
+{
+  "brand": "Heritage Capital Trust",
+  "nav": {
+    "features": "Leistungen",
+    "security": "Sicherheit",
+    "plans": "Konten",
+    "about": "Über uns",
+    "support": "Support",
+    "signIn": "Anmelden",
+    "openAccount": "Konto eröffnen"
+  },
+  "hero": {
+    "headline": "Banking für die Moderne Welt",
+    "subheadline": "Institutionelles USD-Treasury-Management, strukturierte Kreditlinien und globale Liquidität für anspruchsvolle Privat- und Firmenkunden.",
+    "ctaPrimary": "Konto eröffnen",
+    "ctaSecondary": "Kunden-Login",
+    "trust": "256-Bit-Verschlüsselung · ISO 27001 zertifiziert · Regulierte Verwahrung · FDIC-versichert"
+  },
+  "dashboard": {
+    "overview": "Übersicht",
+    "accounts": "Konten",
+    "transactions": "Transaktionen",
+    "loans": "Kredite & Finanzierung",
+    "payments": "Rechnungen & Zahlungen",
+    "cards": "Karten",
+    "settings": "Einstellungen",
+    "totalBalance": "Konsolidierte USD-Liquidität",
+    "quickActions": "Schnellaktionen",
+    "transfer": "Überweisung",
+    "deposit": "Einzahlung",
+    "payBills": "Rechnungen zahlen",
+    "applyLoan": "Kredit beantragen",
+    "requestCard": "Karte ausstellen",
+    "chatSupport": "Kundenservice",
+    "recentActivity": "Aktuelle Buchungen",
+    "upcomingPayments": "Geplante Zahlungen",
+    "signOut": "Abmelden"
+  },
+  "voice": {
+    "welcome": "Willkommen bei Heritage Capital Trust, {{name}}. Ihr Konto ist aktiv.",
+    "welcomeBack": "Willkommen zurück, {{name}}. Ihr USD-Kontostand beträgt {{balance}}.",
+    "transferCompleted": "Überweisung von {{amount}} an {{recipient}} abgeschlossen.",
+    "transferDeclined": "Ihre Transaktion wurde abgelehnt. Bitte wenden Sie sich an den Support.",
+    "loanApproved": "Ihr Kredit über {{amount}} wurde genehmigt und gutgeschrieben.",
+    "newSupportMessage": "Sie haben eine neue Nachricht vom Heritage Capital Trust Support.",
+    "listening": "Sprachbefehl wird erfasst..."
+  },
+  "chat": {
+    "title": "Private Client Desk",
+    "greeting": "Ein Berater von Heritage Capital Trust ist gleich für Sie da. Ihr Gespräch ist verschlüsselt.",
+    "placeholder": "Nachricht an unseren Bank-Desk schreiben...",
+    "send": "Senden"
+  },
+  "errors": {
+    "insufficientFunds": "Unzureichende USD-Deckung auf dem gewählten Konto.",
+    "frozenAccount": "Ihr Konto ist derzeit eingeschränkt.",
+    "generic": "Anfrage konnte nicht abgeschlossen werden."
+  }
+}

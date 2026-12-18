@@ -1,0 +1,6 @@
+{
+  "name": "Heritage Capital Trust",
+  "description": "Private & institutional online banking platform for Heritage Capital Trust featuring USD treasury accounts, lending, virtual cards, real-time support, and an executive control plane.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

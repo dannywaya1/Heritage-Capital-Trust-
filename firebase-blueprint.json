@@ -1,0 +1,387 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Heritage Capital Trust client or institutional staff profile and USD accounts",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "dob": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 300 },
+        "employment": { "type": "string", "maxLength": 160 },
+        "tier": { "type": "string", "enum": ["Personal", "Premium", "Private"] },
+        "role": { "type": "string", "enum": ["customer", "admin", "support"] },
+        "kycStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "preferredLanguage": { "type": "string", "enum": ["en", "es", "fr", "de", "ar", "zh", "pt", "hi"] },
+        "accounts": { "type": "array", "description": "Bounded list of USD accounts (Checking, Savings, Treasury)" },
+        "preferences": { "type": "object", "description": "User UI preferences: language, balanceMasked, voiceEnabled, emailAlerts, pushAlerts" },
+        "totpEnabled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "frozen", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "kycStatus", "preferredLanguage", "accounts", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Authorized executive administrator entry",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "createdAt"]
+    },
+    "SupportAgentRegistry": {
+      "title": "SupportAgentRegistry",
+      "description": "Authorized client support specialist entry",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "createdAt"]
+    },
+    "PendingSignup": {
+      "title": "PendingSignup",
+      "description": "KYC onboarding application awaiting executive compliance review",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "dob": { "type": "string", "maxLength": 20 },
+        "nationalIdMasked": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "employment": { "type": "string", "maxLength": 160 },
+        "tier": { "type": "string", "enum": ["Personal", "Premium", "Private"] },
+        "accountType": { "type": "string", "enum": ["Checking", "Savings"] },
+        "preferredLanguage": { "type": "string", "enum": ["en", "es", "fr", "de", "ar", "zh", "pt", "hi"] },
+        "kycDocs": { "type": "array", "description": "Bounded metadata entries for uploaded KYC documents" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "tier", "accountType", "preferredLanguage", "status", "submittedAt"]
+    },
+    "PendingTransaction": {
+      "title": "PendingTransaction",
+      "description": "Customer transfer, deposit, or bill payment awaiting settlement authorization",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "fromAccountId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "recipientAccount": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "amount": { "type": "number" },
+        "fee": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "enum": ["credit", "debit", "transfer", "bill_payment"] },
+        "status": { "type": "string", "enum": ["pending"] },
+        "fraudFlag": { "type": "boolean" },
+        "fraudReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fromAccountId", "recipientName", "recipientAccount", "amount", "fee", "type", "status", "fraudFlag", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Settled, declined, adjusted, or refunded USD ledger entry",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "fromAccountId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "recipientAccount": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "amount": { "type": "number" },
+        "fee": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "enum": ["credit", "debit", "transfer", "loan_disbursement", "bill_payment", "admin_adjustment", "refund"] },
+        "status": { "type": "string", "enum": ["completed", "declined", "failed"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "fraudFlag": { "type": "boolean" },
+        "relatedTxId": { "type": "string", "maxLength": 128 },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "approvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fromAccountId", "recipientName", "amount", "fee", "type", "status", "createdAt"]
+    },
+    "PendingLoan": {
+      "title": "PendingLoan",
+      "description": "Underwriting queue loan or credit facility request",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "product": { "type": "string", "enum": ["Personal Term Loan", "Private Credit Line", "Commercial Bridge Facility", "Mortgage Refinance"] },
+        "amount": { "type": "number" },
+        "termMonths": { "type": "number" },
+        "interestRate": { "type": "number" },
+        "purpose": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "annualIncome": { "type": "number" },
+        "employmentStatus": { "type": "string", "maxLength": 120 },
+        "docs": { "type": "array", "description": "Uploaded underwriting supporting document names" },
+        "status": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "product", "amount", "termMonths", "purpose", "annualIncome", "status", "createdAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Disbursed active, paid, or defaulted credit facility with amortization schedule",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "product": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "termMonths": { "type": "number" },
+        "interestRate": { "type": "number" },
+        "monthlyPayment": { "type": "number" },
+        "purpose": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["active", "paid", "defaulted"] },
+        "repaymentSchedule": { "type": "array", "description": "Monthly installment amortization schedule" },
+        "disbursedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "product", "amount", "remainingBalance", "termMonths", "interestRate", "monthlyPayment", "status", "repaymentSchedule", "disbursedAt"]
+    },
+    "VirtualCard": {
+      "title": "VirtualCard",
+      "description": "Issued virtual or private metallic debit/credit card",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 64 },
+        "cardType": { "type": "string", "enum": ["debit", "credit"] },
+        "cardholderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "last4": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "maskedPan": { "type": "string", "maxLength": 32 },
+        "expiry": { "type": "string", "maxLength": 10 },
+        "tier": { "type": "string", "enum": ["Personal", "Premium", "Private"] },
+        "status": { "type": "string", "enum": ["active", "frozen"] },
+        "dailyLimit": { "type": "number" },
+        "monthlyLimit": { "type": "number" },
+        "spentMonth": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "cardholderName", "last4", "expiry", "tier", "status", "dailyLimit", "monthlyLimit", "createdAt"]
+    },
+    "ScheduledPayment": {
+      "title": "ScheduledPayment",
+      "description": "Saved payee and recurring or upcoming USD bill payment",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromAccountId": { "type": "string", "maxLength": 64 },
+        "payeeName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "payeeCategory": { "type": "string", "maxLength": 60 },
+        "accountRef": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "frequency": { "type": "string", "enum": ["once", "monthly", "quarterly"] },
+        "status": { "type": "string", "enum": ["scheduled", "paid", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fromAccountId", "payeeName", "amount", "dueDate", "frequency", "status", "createdAt"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "Encrypted client-to-specialist support conversation",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "agentId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "unreadForUser": { "type": "number" },
+        "unreadForAdmin": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "status", "unreadForUser", "unreadForAdmin", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a support thread",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["customer", "admin", "support", "system"] },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderRole", "text", "createdAt"]
+    },
+    "SupportLog": {
+      "title": "SupportLog",
+      "description": "Archived resolution record for closed support sessions",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "agentId": { "type": "string", "maxLength": 128 },
+        "messageCount": { "type": "number" },
+        "resolution": { "type": "string", "maxLength": 500 },
+        "sessionEnd": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "userId", "agentId", "messageCount", "resolution", "sessionEnd"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Real-time customer notification item",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["transaction", "loan", "kyc", "chat", "security", "system"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "read": { "type": "boolean" },
+        "link": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "body", "read", "createdAt"]
+    },
+    "ContactRequest": {
+      "title": "ContactRequest",
+      "description": "Public landing page advisory inquiry",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global Heritage Capital Trust institutional parameters",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "primaryColor": { "type": "string", "maxLength": 20 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "wireFeeUsd": { "type": "number" },
+        "achFeeUsd": { "type": "number" },
+        "dailyTransferLimitUsd": { "type": "number" },
+        "fraudAlertThresholdUsd": { "type": "number" },
+        "maintenanceMode": { "type": "boolean" },
+        "announcement": { "type": "string", "maxLength": 400 },
+        "termsAndConditions": { "type": "string", "maxLength": 4000 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["bankName", "wireFeeUsd", "achFeeUsd", "dailyTransferLimitUsd", "fraudAlertThresholdUsd", "maintenanceMode", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable executive control-plane audit trail record",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 180 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "beforeState": { "type": "string", "maxLength": 1000 },
+        "afterState": { "type": "string", "maxLength": 1000 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "action", "target", "summary", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Customer and internal staff banking profiles"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Executive admin role registry"
+    },
+    "/support_agents/{userId}": {
+      "schema": { "$ref": "#/entities/SupportAgentRegistry" },
+      "description": "Support specialist role registry"
+    },
+    "/pending_signups/{signupId}": {
+      "schema": { "$ref": "#/entities/PendingSignup" },
+      "description": "Pending KYC onboarding applications"
+    },
+    "/pending_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/PendingTransaction" },
+      "description": "Pending transfer and payment requests awaiting approval"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Completed, declined, adjusted, and refunded USD ledger entries"
+    },
+    "/pending_loans/{loanId}": {
+      "schema": { "$ref": "#/entities/PendingLoan" },
+      "description": "Pending credit and loan applications"
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Active and historical disbursed loans"
+    },
+    "/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/VirtualCard" },
+      "description": "Issued virtual and metallic private client cards"
+    },
+    "/scheduled_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/ScheduledPayment" },
+      "description": "Saved payees and scheduled USD bill payments"
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatSession" },
+      "description": "Real-time customer support sessions"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to a support session"
+    },
+    "/support_logs/{logId}": {
+      "schema": { "$ref": "#/entities/SupportLog" },
+      "description": "Closed support session archive logs"
+    },
+    "/notifications/{userId}/items/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped notification inbox"
+    },
+    "/contact_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ContactRequest" },
+      "description": "Public contact and advisory inquiries"
+    },
+    "/platform_settings/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative audit logs"
+    }
+  }
+}

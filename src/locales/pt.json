@@ -1,0 +1,59 @@
+{
+  "brand": "Heritage Capital Trust",
+  "nav": {
+    "features": "Recursos",
+    "security": "Segurança",
+    "plans": "Contas",
+    "about": "Sobre",
+    "support": "Suporte",
+    "signIn": "Entrar",
+    "openAccount": "Abrir Conta"
+  },
+  "hero": {
+    "headline": "Banco Construído para o Mundo Moderno",
+    "subheadline": "Gestão de tesouraria em USD, linhas de crédito institucionais e liquidez global dedicada para clientes privados e empresas.",
+    "ctaPrimary": "Abrir uma Conta",
+    "ctaSecondary": "Acesso do Cliente",
+    "trust": "Criptografia 256 bits · ISO 27001 · Custódia Regulada · Segurado FDIC"
+  },
+  "dashboard": {
+    "overview": "Visão Geral",
+    "accounts": "Contas",
+    "transactions": "Transações",
+    "loans": "Empréstimos e Crédito",
+    "payments": "Contas e Pagamentos",
+    "cards": "Cartões",
+    "settings": "Configurações",
+    "totalBalance": "Liquidez Consolidada em USD",
+    "quickActions": "Ações Rápidas",
+    "transfer": "Transferir",
+    "deposit": "Depositar",
+    "payBills": "Pagar Contas",
+    "applyLoan": "Solicitar Crédito",
+    "requestCard": "Emitir Cartão",
+    "chatSupport": "Atendimento",
+    "recentActivity": "Atividade Recente",
+    "upcomingPayments": "Pagamentos Agendados",
+    "signOut": "Sair"
+  },
+  "voice": {
+    "welcome": "Bem-vindo ao Heritage Capital Trust, {{name}}. Sua conta está ativa.",
+    "welcomeBack": "Bem-vindo de volta, {{name}}. Seu saldo em dólares é {{balance}}.",
+    "transferCompleted": "Transferência de {{amount}} para {{recipient}} concluída.",
+    "transferDeclined": "Sua transação foi recusada. Entre em contato com o suporte.",
+    "loanApproved": "Seu empréstimo de {{amount}} foi aprovado e creditado.",
+    "newSupportMessage": "Você tem uma nova mensagem do suporte Heritage Capital Trust.",
+    "listening": "Ouvindo comando..."
+  },
+  "chat": {
+    "title": "Mesa de Clientes Privados",
+    "greeting": "Um representante do Heritage Capital Trust atenderá você em breve. Sua conversa é criptografada.",
+    "placeholder": "Escreva uma mensagem para nossa equipe...",
+    "send": "Enviar"
+  },
+  "errors": {
+    "insufficientFunds": "Saldo em USD insuficiente na conta selecionada.",
+    "frozenAccount": "Sua conta está restrita no momento.",
+    "generic": "Não foi possível concluir a solicitação."
+  }
+}

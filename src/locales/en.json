@@ -1,0 +1,59 @@
+{
+  "brand": "Heritage Capital Trust",
+  "nav": {
+    "features": "Capabilities",
+    "security": "Security",
+    "plans": "Accounts",
+    "about": "About",
+    "support": "Support",
+    "signIn": "Sign In",
+    "openAccount": "Open Account"
+  },
+  "hero": {
+    "headline": "Banking Built for the Modern World",
+    "subheadline": "Private USD treasury management, institutional-grade credit facilities, and dedicated global liquidity crafted for individuals and enterprises.",
+    "ctaPrimary": "Open an Account",
+    "ctaSecondary": "Client Sign In",
+    "trust": "256-bit Encryption · ISO 27001 Certified · Regulated Custody · FDIC-Insured"
+  },
+  "dashboard": {
+    "overview": "Overview",
+    "accounts": "Accounts",
+    "transactions": "Transactions",
+    "loans": "Loans & Credit",
+    "payments": "Bills & Payees",
+    "cards": "Cards",
+    "settings": "Settings",
+    "totalBalance": "Consolidated USD Liquidity",
+    "quickActions": "Quick Actions",
+    "transfer": "Transfer Funds",
+    "deposit": "Deposit Funds",
+    "payBills": "Pay Bills",
+    "applyLoan": "Apply for Loan",
+    "requestCard": "Issue Card",
+    "chatSupport": "Client Support",
+    "recentActivity": "Recent Ledger Activity",
+    "upcomingPayments": "Scheduled Payments",
+    "signOut": "Sign Out"
+  },
+  "voice": {
+    "welcome": "Welcome to Heritage Capital Trust, {{name}}. Your account is active.",
+    "welcomeBack": "Welcome back, {{name}}. Your consolidated USD balance is {{balance}}.",
+    "transferCompleted": "Transfer of {{amount}} to {{recipient}} has been completed.",
+    "transferDeclined": "Your transaction was declined. Please review the details or contact support.",
+    "loanApproved": "Your loan of {{amount}} has been approved and credited.",
+    "newSupportMessage": "You have a new message from Heritage Capital Trust support.",
+    "listening": "Listening for command..."
+  },
+  "chat": {
+    "title": "Private Client Desk",
+    "greeting": "A Heritage Capital Trust representative will be with you shortly. Your conversation is secure and encrypted.",
+    "placeholder": "Write a message to our banking desk...",
+    "send": "Send"
+  },
+  "errors": {
+    "insufficientFunds": "Insufficient USD funds in the selected source account.",
+    "frozenAccount": "Your account is currently restricted. Contact client support.",
+    "generic": "Unable to complete the request. Please review your entries and try again."
+  }
+}

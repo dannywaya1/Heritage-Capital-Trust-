@@ -1,0 +1,59 @@
+{
+  "brand": "Heritage Capital Trust",
+  "nav": {
+    "features": "核心能力",
+    "security": "安全合规",
+    "plans": "账户体系",
+    "about": "关于我们",
+    "support": "客户支持",
+    "signIn": "登录",
+    "openAccount": "开设账户"
+  },
+  "hero": {
+    "headline": "专为现代世界打造的私人与机构银行",
+    "subheadline": "美元资金库管理、机构级信贷额度与专属全球流动性解决方案，服务高净值个人与企业客户。",
+    "ctaPrimary": "立即开户",
+    "ctaSecondary": "客户登录",
+    "trust": "256位加密 · ISO 27001 认证 · 受监管托管 · FDIC 承保"
+  },
+  "dashboard": {
+    "overview": "资产概览",
+    "accounts": "美元账户",
+    "transactions": "交易明细",
+    "loans": "贷款与授信",
+    "payments": "账单支付",
+    "cards": "虚拟与金属卡",
+    "settings": "安全设置",
+    "totalBalance": "美元合并流动性",
+    "quickActions": "快捷操作",
+    "transfer": "资金转账",
+    "deposit": "存入资金",
+    "payBills": "支付账单",
+    "applyLoan": "申请贷款",
+    "requestCard": "发行新卡",
+    "chatSupport": "专属客服",
+    "recentActivity": "近期账目记录",
+    "upcomingPayments": "定期付款计划",
+    "signOut": "安全退出"
+  },
+  "voice": {
+    "welcome": "欢迎来到 Heritage Capital Trust，{{name}}。您的账户已激活。",
+    "welcomeBack": "欢迎回来，{{name}}。您的美元总余额为 {{balance}}。",
+    "transferCompleted": "向 {{recipient}} 转账 {{amount}} 已完成。",
+    "transferDeclined": "您的交易已被拒绝，请核实详情或联系专属客服。",
+    "loanApproved": "您的 {{amount}} 贷款已获批并入账。",
+    "newSupportMessage": "您收到一条来自 Heritage Capital Trust 客服的新消息。",
+    "listening": "正在聆听语音指令..."
+  },
+  "chat": {
+    "title": "私人客户服务台",
+    "greeting": "Heritage Capital Trust 专属顾问即将为您服务。本次对话已全程加密。",
+    "placeholder": "请输入消息联系银行顾问...",
+    "send": "发送"
+  },
+  "errors": {
+    "insufficientFunds": "所选源账户美元余额不足。",
+    "frozenAccount": "您的账户当前处于受限状态，请联系客服。",
+    "generic": "无法完成请求，请检查输入后重试。"
+  }
+}

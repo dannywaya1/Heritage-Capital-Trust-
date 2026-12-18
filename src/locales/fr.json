@@ -1,0 +1,59 @@
+{
+  "brand": "Heritage Capital Trust",
+  "nav": {
+    "features": "Capacités",
+    "security": "Sécurité",
+    "plans": "Comptes",
+    "about": "À propos",
+    "support": "Support",
+    "signIn": "Connexion",
+    "openAccount": "Ouvrir un Compte"
+  },
+  "hero": {
+    "headline": "La Banque Conçue pour le Monde Moderne",
+    "subheadline": "Gestion de trésorerie en USD, facilités de crédit institutionnelles et liquidité mondiale dédiée aux particuliers exigeants et entreprises.",
+    "ctaPrimary": "Ouvrir un Compte",
+    "ctaSecondary": "Espace Client",
+    "trust": "Chiffrement 256 bits · Certifié ISO 27001 · Garde Réglementée · Assuré FDIC"
+  },
+  "dashboard": {
+    "overview": "Aperçu",
+    "accounts": "Comptes",
+    "transactions": "Transactions",
+    "loans": "Prêts & Crédit",
+    "payments": "Factures & Paiements",
+    "cards": "Cartes",
+    "settings": "Paramètres",
+    "totalBalance": "Liquidité Consolidée USD",
+    "quickActions": "Actions Rapides",
+    "transfer": "Virement",
+    "deposit": "Déposer des Fonds",
+    "payBills": "Payer Factures",
+    "applyLoan": "Demander un Prêt",
+    "requestCard": "Émettre Carte",
+    "chatSupport": "Support Client",
+    "recentActivity": "Activité Récente",
+    "upcomingPayments": "Paiements Programmés",
+    "signOut": "Déconnexion"
+  },
+  "voice": {
+    "welcome": "Bienvenue chez Heritage Capital Trust, {{name}}. Votre compte est actif.",
+    "welcomeBack": "Bon retour, {{name}}. Votre solde USD est de {{balance}}.",
+    "transferCompleted": "Le virement de {{amount}} vers {{recipient}} a été effectué.",
+    "transferDeclined": "Votre transaction a été refusée. Veuillez contacter le support.",
+    "loanApproved": "Votre prêt de {{amount}} a été approuvé et crédité.",
+    "newSupportMessage": "Vous avez un nouveau message du support Heritage Capital Trust.",
+    "listening": "Écoute de commande..."
+  },
+  "chat": {
+    "title": "Service Client Privé",
+    "greeting": "Un conseiller Heritage Capital Trust vous répondra sous peu. Votre conversation est chiffrée.",
+    "placeholder": "Écrivez un message à notre équipe...",
+    "send": "Envoyer"
+  },
+  "errors": {
+    "insufficientFunds": "Fonds USD insuffisants sur le compte source.",
+    "frozenAccount": "Votre compte est actuellement restreint.",
+    "generic": "Impossible de finaliser l'opération."
+  }
+}
