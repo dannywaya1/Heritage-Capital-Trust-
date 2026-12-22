@@ -18,6 +18,7 @@ import type { ChatMessage, ChatSession } from '@/types/banking';
 
 export function SupportChatWidget() {
   const { t } = useTranslation();
+  const authReady = useAuthStore((s) => s.authReady);
   const firebaseUser = useAuthStore((s) => s.firebaseUser);
   const sessionToken = useAuthStore((s) => s.sessionToken);
   const userProfile = useAuthStore((s) => s.userProfile);
@@ -60,6 +61,7 @@ export function SupportChatWidget() {
           title: 'Support Specialist Replied',
           description: newest.text.slice(0, 90),
           variant: 'info',
+          tone: false,
         });
         speakText(
           t('voice.newSupportMessage'),
@@ -89,6 +91,7 @@ export function SupportChatWidget() {
               title: 'Support Specialist Replied',
               description: newest.text.slice(0, 90),
               variant: 'info',
+              tone: false,
             });
             speakText(
               t('voice.newSupportMessage'),
@@ -127,7 +130,7 @@ export function SupportChatWidget() {
     }
   }, [chatOpen, messages.length, chatId, session]);
 
-  if (!firebaseUser && !sessionToken) return null;
+  if (!authReady || (!firebaseUser && !sessionToken)) return null;
 
   const handleOpenChat = async () => {
     setChatOpen(true);
@@ -168,7 +171,7 @@ export function SupportChatWidget() {
   const unread = session?.unreadForUser || 0;
 
   return (
-    <div className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 no-print">
+    <div className="fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] right-4 sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:right-5 z-40 no-print">
       <AnimatePresence>
         {chatOpen && (
           <motion.div

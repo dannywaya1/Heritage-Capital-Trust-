@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { readPlatformSettingsCache, savePlatformSettingsCache } from '@/utils/persistentCache';
 import type {
   ChatMessage,
   ChatSession,
@@ -25,6 +26,8 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   termsAndConditions:
     'All USD deposit accounts are held in accordance with Heritage Capital Trust institutional custody agreements, Reg E electronic transfer protections, and federal anti-money laundering controls.',
 };
+
+const cachedSettings = typeof window !== 'undefined' ? readPlatformSettingsCache() : null;
 
 interface BankingState {
   transactions: TransactionRecord[];
@@ -62,7 +65,9 @@ export const useBankingStore = create<BankingState>((set) => ({
   notifications: [],
   chatSession: null,
   chatMessages: [],
-  platformSettings: DEFAULT_PLATFORM_SETTINGS,
+  platformSettings: cachedSettings
+    ? { ...DEFAULT_PLATFORM_SETTINGS, ...cachedSettings }
+    : DEFAULT_PLATFORM_SETTINGS,
   loading: true,
   setTransactions: (transactions) => set({ transactions }),
   setPendingTransactions: (pendingTransactions) => set({ pendingTransactions }),
@@ -73,7 +78,10 @@ export const useBankingStore = create<BankingState>((set) => ({
   setNotifications: (notifications) => set({ notifications }),
   setChatSession: (chatSession) => set({ chatSession }),
   setChatMessages: (chatMessages) => set({ chatMessages }),
-  setPlatformSettings: (platformSettings) => set({ platformSettings }),
+  setPlatformSettings: (platformSettings) => {
+    savePlatformSettingsCache(platformSettings);
+    set({ platformSettings });
+  },
   setLoading: (loading) => set({ loading }),
   resetBanking: () =>
     set({

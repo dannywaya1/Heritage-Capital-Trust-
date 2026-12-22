@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, type ComponentType, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Lock, ShieldAlert } from 'lucide-react';
 import { useFirestoreSync } from '@/hooks/useFirestoreSync';
@@ -6,8 +6,10 @@ import { JOAN_CANONICAL_EMAIL } from '@/services/firebase/bankingService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useBankingStore } from '@/store/useBankingStore';
 import { useUIStore } from '@/store/useUIStore';
+import { readPortalCache } from '@/utils/persistentCache';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { OfflineIndicator } from '@/components/OfflineIndicator';
 import { ToastContainer } from '@/components/ToastContainer';
 import { AdminAuthModal } from '@/components/AdminAuthModal';
 import { CommandPalette } from '@/components/CommandPalette';
@@ -22,50 +24,63 @@ import { StatementModal } from '@/components/dashboard/StatementModal';
 
 import { LandingPage } from '@/pages/LandingPage';
 
-// Lazy-loaded secondary routes for fast initial load & optimal code splitting
-const AboutPage = lazy(() => import('@/pages/AboutPage').then((m) => ({ default: m.AboutPage })));
-const CapabilitiesPage = lazy(() =>
+function lazyWithRetry<T extends ComponentType<unknown>>(
+  importer: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch {
+      await new Promise((r) => setTimeout(r, 350));
+      return importer();
+    }
+  });
+}
+
+// Lazy-loaded secondary routes with resilient retry on transient network drops
+const AboutPage = lazyWithRetry(() => import('@/pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const CapabilitiesPage = lazyWithRetry(() =>
   import('@/pages/CapabilitiesPage').then((m) => ({ default: m.CapabilitiesPage }))
 );
-const SecurityPage = lazy(() =>
+const SecurityPage = lazyWithRetry(() =>
   import('@/pages/SecurityPage').then((m) => ({ default: m.SecurityPage }))
 );
-const PlansPage = lazy(() => import('@/pages/PlansPage').then((m) => ({ default: m.PlansPage })));
-const SupportPage = lazy(() => import('@/pages/SupportPage').then((m) => ({ default: m.SupportPage })));
-const MaintenancePage = lazy(() => import('@/pages/MaintenancePage').then((m) => ({ default: m.MaintenancePage })));
-const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
-const SignInPage = lazy(() => import('@/pages/auth/SignInPage').then((m) => ({ default: m.SignInPage })));
-const SignUpWizardPage = lazy(() =>
+const PlansPage = lazyWithRetry(() => import('@/pages/PlansPage').then((m) => ({ default: m.PlansPage })));
+const SupportPage = lazyWithRetry(() => import('@/pages/SupportPage').then((m) => ({ default: m.SupportPage })));
+const MaintenancePage = lazyWithRetry(() => import('@/pages/MaintenancePage').then((m) => ({ default: m.MaintenancePage })));
+const NotFoundPage = lazyWithRetry(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+const SignInPage = lazyWithRetry(() => import('@/pages/auth/SignInPage').then((m) => ({ default: m.SignInPage })));
+const SignUpWizardPage = lazyWithRetry(() =>
   import('@/pages/auth/SignUpWizardPage').then((m) => ({ default: m.SignUpWizardPage }))
 );
-const PendingVerificationPage = lazy(() =>
+const PendingVerificationPage = lazyWithRetry(() =>
   import('@/pages/onboarding/PendingVerificationPage').then((m) => ({ default: m.PendingVerificationPage }))
 );
-const RejectedKycPage = lazy(() =>
+const RejectedKycPage = lazyWithRetry(() =>
   import('@/pages/onboarding/RejectedKycPage').then((m) => ({ default: m.RejectedKycPage }))
 );
-const AccountRestrictedPage = lazy(() =>
+const AccountRestrictedPage = lazyWithRetry(() =>
   import('@/pages/onboarding/AccountRestrictedPage').then((m) => ({ default: m.AccountRestrictedPage }))
 );
 
-const OverviewPage = lazy(() =>
+const OverviewPage = lazyWithRetry(() =>
   import('@/pages/dashboard/OverviewPage').then((m) => ({ default: m.OverviewPage }))
 );
-const AccountsPage = lazy(() =>
+const AccountsPage = lazyWithRetry(() =>
   import('@/pages/dashboard/AccountsPage').then((m) => ({ default: m.AccountsPage }))
 );
-const TransactionsPage = lazy(() =>
+const TransactionsPage = lazyWithRetry(() =>
   import('@/pages/dashboard/TransactionsPage').then((m) => ({ default: m.TransactionsPage }))
 );
-const LoansPage = lazy(() => import('@/pages/dashboard/LoansPage').then((m) => ({ default: m.LoansPage })));
-const PaymentsPage = lazy(() =>
+const LoansPage = lazyWithRetry(() => import('@/pages/dashboard/LoansPage').then((m) => ({ default: m.LoansPage })));
+const PaymentsPage = lazyWithRetry(() =>
   import('@/pages/dashboard/PaymentsPage').then((m) => ({ default: m.PaymentsPage }))
 );
-const CardsPage = lazy(() => import('@/pages/dashboard/CardsPage').then((m) => ({ default: m.CardsPage })));
-const SettingsPage = lazy(() =>
+const CardsPage = lazyWithRetry(() => import('@/pages/dashboard/CardsPage').then((m) => ({ default: m.CardsPage })));
+const SettingsPage = lazyWithRetry(() =>
   import('@/pages/dashboard/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
-const AdminDashboardPage = lazy(() =>
+const AdminDashboardPage = lazyWithRetry(() =>
   import('@/pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
 );
 
@@ -110,7 +125,11 @@ function CustomerGuard() {
   const pendingSignup = useAuthStore((s) => s.pendingSignup);
   const profileLoading = useAuthStore((s) => s.profileLoading);
 
-  if (!authReady || profileLoading) {
+  const cachedFallback = !userProfile && sessionToken ? readPortalCache() : null;
+  const resolvedProfile = userProfile || cachedFallback?.userProfile || null;
+  const resolvedPending = pendingSignup || cachedFallback?.pendingSignup || null;
+
+  if (!authReady || (profileLoading && !resolvedProfile)) {
     return <LoadingScreen />;
   }
 
@@ -118,11 +137,11 @@ function CustomerGuard() {
     return <Navigate to="/auth/signin" replace />;
   }
 
-  if (pendingSignup?.status === 'rejected' || userProfile?.kycStatus === 'rejected') {
+  if (resolvedPending?.status === 'rejected' || resolvedProfile?.kycStatus === 'rejected') {
     return <Navigate to="/onboarding/rejected" replace />;
   }
 
-  if (!userProfile || userProfile.kycStatus === 'pending') {
+  if (!resolvedProfile || resolvedProfile.kycStatus === 'pending') {
     return <Navigate to="/onboarding/pending" replace />;
   }
 
@@ -130,13 +149,13 @@ function CustomerGuard() {
     Boolean(sessionToken) ||
     Boolean(firebaseUser?.emailVerified) ||
     (firebaseUser?.email || '').toLowerCase() === JOAN_CANONICAL_EMAIL ||
-    userProfile.kycStatus === 'approved';
+    resolvedProfile.kycStatus === 'approved';
 
   if (!isIdentityVerified) {
     return <Navigate to="/onboarding/pending" replace />;
   }
 
-  if (userProfile.status === 'frozen' || userProfile.status === 'closed') {
+  if (resolvedProfile.status === 'frozen' || resolvedProfile.status === 'closed') {
     return <Navigate to="/account-restricted" replace />;
   }
 
@@ -154,7 +173,7 @@ function AdminGuard({ children }: { children: ReactNode }) {
   const adminSessionToken = useAuthStore((s) => s.adminSessionToken);
   const openModal = useUIStore((s) => s.openModal);
 
-  if (!authReady || profileLoading) {
+  if (!authReady || (profileLoading && !userProfile && !adminSessionToken)) {
     return <LoadingScreen label="Validating Executive Clearance..." />;
   }
 
@@ -176,7 +195,7 @@ function AdminGuard({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => openModal('adminAuth')}
-              className="px-5 py-2.5 rounded-lg hct-gold-gradient text-[#06152D] text-xs font-semibold"
+              className="px-5 py-2.5 rounded-lg hct-gold-gradient text-[#06152D] text-xs font-semibold cursor-pointer"
             >
               Authenticate Executive Access
             </button>
@@ -204,7 +223,7 @@ function AdminGuard({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => openModal('adminAuth')}
-              className="px-5 py-2.5 rounded-lg hct-gold-gradient text-[#06152D] text-xs font-semibold"
+              className="px-5 py-2.5 rounded-lg hct-gold-gradient text-[#06152D] text-xs font-semibold cursor-pointer"
             >
               Enter Executive Passcode
             </button>
@@ -226,7 +245,6 @@ function AppShell() {
   const platformSettings = useBankingStore((s) => s.platformSettings);
   const isAdmin = useAuthStore((s) => s.isAdmin);
 
-  // Sync dynamic document title, canonical URL, OpenGraph URL, and scroll position on route transitions
   useEffect(() => {
     const title = ROUTE_TITLES[location.pathname] || 'Heritage Capital Trust – Private & Institutional Banking';
     document.title = title;
@@ -267,50 +285,78 @@ function AppShell() {
         <MaintenancePage />
         <ToastContainer />
         <AdminAuthModal />
+        <OfflineIndicator />
       </Suspense>
     );
   }
 
   return (
     <>
-      <Suspense fallback={<LoadingScreen />}>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/capabilities" element={<CapabilitiesPage />} />
-          <Route path="/security" element={<SecurityPage />} />
-          <Route path="/plans" element={<PlansPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/support" element={<SupportPage />} />
-          <Route path="/auth/signin" element={<SignInPage />} />
-          <Route path="/auth/signup" element={<SignUpWizardPage />} />
-          <Route path="/onboarding/pending" element={<PendingVerificationPage />} />
-          <Route path="/onboarding/rejected" element={<RejectedKycPage />} />
-          <Route path="/account-restricted" element={<AccountRestrictedPage />} />
+      <ErrorBoundary compact>
+        <Suspense fallback={<LoadingScreen />}>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/capabilities" element={<CapabilitiesPage />} />
+            <Route path="/features" element={<Navigate to="/capabilities" replace />} />
+            <Route path="/security" element={<SecurityPage />} />
+            <Route path="/plans" element={<PlansPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/support" element={<SupportPage />} />
+            <Route path="/contact" element={<Navigate to="/support" replace />} />
 
-          <Route path="/dashboard" element={<CustomerGuard />}>
-            <Route index element={<OverviewPage />} />
-            <Route path="accounts" element={<AccountsPage />} />
-            <Route path="transactions" element={<TransactionsPage />} />
-            <Route path="loans" element={<LoansPage />} />
-            <Route path="payments" element={<PaymentsPage />} />
-            <Route path="cards" element={<CardsPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-          </Route>
+            {/* Auth Routes & Friendly Aliases */}
+            <Route path="/auth/signin" element={<SignInPage />} />
+            <Route path="/signin" element={<Navigate to="/auth/signin" replace />} />
+            <Route path="/login" element={<Navigate to="/auth/signin" replace />} />
+            <Route path="/portal" element={<Navigate to="/dashboard" replace />} />
 
-          <Route
-            path="/admin"
-            element={
-              <AdminGuard>
-                <AdminDashboardPage />
-              </AdminGuard>
-            }
-          />
+            <Route path="/auth/signup" element={<SignUpWizardPage />} />
+            <Route path="/signup" element={<Navigate to="/auth/signup" replace />} />
+            <Route path="/register" element={<Navigate to="/auth/signup" replace />} />
+            <Route path="/open-account" element={<Navigate to="/auth/signup" replace />} />
 
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </Suspense>
+            {/* Onboarding & Status Gates */}
+            <Route path="/onboarding/pending" element={<PendingVerificationPage />} />
+            <Route path="/onboarding/rejected" element={<RejectedKycPage />} />
+            <Route path="/account-restricted" element={<AccountRestrictedPage />} />
 
-      {/* Global Overlays, Modals & Concierge Widgets */}
+            {/* Convenience Top-Level Portal Aliases */}
+            <Route path="/accounts" element={<Navigate to="/dashboard/accounts" replace />} />
+            <Route path="/transactions" element={<Navigate to="/dashboard/transactions" replace />} />
+            <Route path="/loans" element={<Navigate to="/dashboard/loans" replace />} />
+            <Route path="/payments" element={<Navigate to="/dashboard/payments" replace />} />
+            <Route path="/cards" element={<Navigate to="/dashboard/cards" replace />} />
+            <Route path="/settings" element={<Navigate to="/dashboard/settings" replace />} />
+
+            {/* Client Portal Nested Routes + Catch-All Fallback */}
+            <Route path="/dashboard" element={<CustomerGuard />}>
+              <Route index element={<OverviewPage />} />
+              <Route path="accounts" element={<AccountsPage />} />
+              <Route path="transactions" element={<TransactionsPage />} />
+              <Route path="loans" element={<LoansPage />} />
+              <Route path="payments" element={<PaymentsPage />} />
+              <Route path="cards" element={<CardsPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Route>
+
+            {/* Executive Control Plane */}
+            <Route
+              path="/admin/*"
+              element={
+                <AdminGuard>
+                  <AdminDashboardPage />
+                </AdminGuard>
+              }
+            />
+
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
+
+      {/* Global Overlays, Offline Sync Indicator, Modals & Concierge Widgets */}
+      <OfflineIndicator />
       <ToastContainer />
       <AdminAuthModal />
       <CommandPalette />

@@ -21,6 +21,7 @@
         "preferences": { "type": "object", "description": "User UI preferences: language, balanceMasked, voiceEnabled, emailAlerts, pushAlerts" },
         "totpEnabled": { "type": "boolean" },
         "status": { "type": "string", "enum": ["active", "frozen", "closed"] },
+        "avatarUrl": { "type": "string", "maxLength": 1024 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

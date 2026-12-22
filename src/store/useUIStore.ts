@@ -1,4 +1,8 @@
 import { create } from 'zustand';
+import {
+  playNotificationTone,
+  type NotificationToneKind,
+} from '@/utils/voice';
 import type { BankAccount, TransactionRecord } from '@/types/banking';
 
 export type ActiveModalType =
@@ -20,6 +24,7 @@ export interface ToastItem {
   title: string;
   description?: string;
   variant: 'success' | 'error' | 'info';
+  tone?: NotificationToneKind | false;
 }
 
 export interface FeatureDetailPayload {
@@ -36,11 +41,14 @@ interface UIState {
   selectedTransaction: TransactionRecord | null;
   selectedAccount: BankAccount | null;
   selectedFeature: FeatureDetailPayload | null;
+  adminRedirectPath: string | null;
   chatOpen: boolean;
   voiceWidgetOpen: boolean;
   balanceMasked: boolean;
   toasts: ToastItem[];
   openModal: (modal: ActiveModalType) => void;
+  openAdminAuth: (redirectPath?: string) => void;
+  setAdminRedirectPath: (redirectPath: string | null) => void;
   openReceipt: (tx: TransactionRecord) => void;
   openStatement: (account: BankAccount) => void;
   openFeatureDetail: (feature: FeatureDetailPayload) => void;
@@ -57,11 +65,15 @@ export const useUIStore = create<UIState>((set) => ({
   selectedTransaction: null,
   selectedAccount: null,
   selectedFeature: null,
+  adminRedirectPath: null,
   chatOpen: false,
   voiceWidgetOpen: false,
   balanceMasked: false,
   toasts: [],
   openModal: (activeModal) => set({ activeModal }),
+  openAdminAuth: (redirectPath) =>
+    set({ activeModal: 'adminAuth', adminRedirectPath: redirectPath || null }),
+  setAdminRedirectPath: (adminRedirectPath) => set({ adminRedirectPath }),
   openReceipt: (selectedTransaction) => set({ activeModal: 'receipt', selectedTransaction }),
   openStatement: (selectedAccount) => set({ activeModal: 'statement', selectedAccount }),
   openFeatureDetail: (selectedFeature) => set({ activeModal: 'featureDetail', selectedFeature }),
@@ -71,6 +83,12 @@ export const useUIStore = create<UIState>((set) => ({
   setBalanceMasked: (balanceMasked) => set({ balanceMasked }),
   addToast: (toast) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    if (toast.tone !== false) {
+      const toneKind: NotificationToneKind =
+        toast.tone ||
+        (toast.variant === 'success' ? 'success' : toast.variant === 'error' ? 'error' : 'info');
+      playNotificationTone(toneKind);
+    }
     set((state) => ({ toasts: [...state.toasts.slice(-3), { ...toast, id }] }));
     setTimeout(() => {
       set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));

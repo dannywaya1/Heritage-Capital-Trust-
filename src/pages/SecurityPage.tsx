@@ -21,7 +21,7 @@ export function SecurityPage() {
     <PublicLayout>
       <section className="relative bg-[#06152D] text-white overflow-hidden">
         <img
-          src="/src/assets/images/custody_security_vault_1797549190697.jpg"
+          src="/src/assets/images/hero_heritage_vault_1797527857236.jpg"
           alt="Heritage Capital Trust Custody Security Architecture Atrium"
           referrerPolicy="no-referrer"
           loading="eager"

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { signInWithPopup } from 'firebase/auth';
 import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
@@ -16,7 +16,10 @@ import type { UserProfile } from '@/types/banking';
 
 export function AdminAuthModal() {
   const navigate = useNavigate();
+  const location = useLocation();
   const activeModal = useUIStore((s) => s.activeModal);
+  const adminRedirectPath = useUIStore((s) => s.adminRedirectPath);
+  const setAdminRedirectPath = useUIStore((s) => s.setAdminRedirectPath);
   const closeModal = useUIStore((s) => s.closeModal);
   const addToast = useUIStore((s) => s.addToast);
 
@@ -191,10 +194,16 @@ export function AdminAuthModal() {
         description: `Verified session active for ${authenticatedIdentity.email}`,
         variant: 'success',
       });
+      const targetDestination =
+        adminRedirectPath ||
+        (location.pathname.startsWith('/admin')
+          ? `${location.pathname}${location.search}`
+          : '/admin');
       setPasscode('');
       setConfirmPasscode('');
+      setAdminRedirectPath(null);
       closeModal();
-      navigate('/admin');
+      navigate(targetDestination);
     } catch (err) {
       setErrorMsg(formatAuthErrorMessage(err, 'Verification failed.'));
     } finally {

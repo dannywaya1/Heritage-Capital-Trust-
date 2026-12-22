@@ -40,6 +40,11 @@ export const JOAN_CANONICAL_USERNAME = 'joanreeves';
 export const JOAN_CANONICAL_NAME = 'Joan Luiser';
 export const JOAN_PLACEHOLDER_UID = 'client_joanreeves';
 
+export const KEANU_CANONICAL_EMAIL = 'keanu111400@gmail.com';
+export const KEANU_CANONICAL_USERNAME = 'keanureeves';
+export const KEANU_CANONICAL_NAME = 'Keanu Reeves';
+export const KEANU_PLACEHOLDER_UID = 'client_keanureeves';
+
 export function buildJoanUserDoc(uid: string, preferredLanguage: SupportedLanguage = 'en') {
   return {
     uid,
@@ -177,6 +182,151 @@ export function buildJoanTransactions(
       receiptNumber: 'HCT-260803-04',
       fraudFlag: false,
       createdAt: Timestamp.fromDate(new Date('2026-08-03T09:45:00Z')),
+    },
+  ];
+}
+
+export function buildKeanuUserDoc(uid: string, preferredLanguage: SupportedLanguage = 'en') {
+  return {
+    uid,
+    username: KEANU_CANONICAL_USERNAME,
+    name: KEANU_CANONICAL_NAME,
+    email: KEANU_CANONICAL_EMAIL,
+    phone: '+1 (310) 555-0194',
+    address: '100 Wilshire Boulevard, Suite 1800, Santa Monica, CA 90401',
+    employment: 'Executive Managing Principal',
+    tier: 'Private' as AccountTier,
+    role: 'admin' as const,
+    kycStatus: 'approved' as const,
+    preferredLanguage,
+    accounts: [
+      {
+        accountId: 'acct_chk_keanu',
+        type: 'Checking' as const,
+        number: '885124903104',
+        routingNumber: '021000021',
+        iban: 'US84HCTB021000021885124903104',
+        balance: 1850000.0,
+        apy: 0.45,
+      },
+      {
+        accountId: 'acct_sav_keanu',
+        type: 'Savings' as const,
+        number: '885124903201',
+        routingNumber: '021000021',
+        iban: 'US84HCTB021000021885124903201',
+        balance: 4250000.0,
+        apy: 4.65,
+      },
+      {
+        accountId: 'acct_trs_keanu',
+        type: 'Treasury' as const,
+        number: '885124903308',
+        routingNumber: '021000021',
+        iban: 'US84HCTB021000021885124903308',
+        balance: 12500000.0,
+        apy: 5.15,
+      },
+    ],
+    preferences: {
+      language: preferredLanguage,
+      balanceMasked: false,
+      voiceEnabled: true,
+      soundAlerts: true,
+      emailAlerts: true,
+      pushAlerts: true,
+    },
+    totpEnabled: false,
+    status: 'active' as const,
+  };
+}
+
+export function buildKeanuCreditCardDoc(uid: string, accountId = 'acct_chk_keanu') {
+  return {
+    userId: uid,
+    accountId,
+    cardType: 'credit' as const,
+    cardholderName: 'KEANU REEVES',
+    last4: '9104',
+    maskedPan: '4532 •••• •••• 9104',
+    expiry: '09/30',
+    tier: 'Private' as AccountTier,
+    status: 'active' as const,
+    dailyLimit: 50000,
+    monthlyLimit: 250000,
+    spentMonth: 4280,
+  };
+}
+
+export function buildKeanuTransactions(uid: string, userName = KEANU_CANONICAL_NAME) {
+  return [
+    {
+      id: 'tx_keanu_20260612_fund',
+      userId: uid,
+      userName,
+      fromAccountId: 'acct_chk_keanu',
+      recipientName: 'Heritage Capital Trust — Private Capital Funding',
+      recipientAccount: 'FEDWIRE-7710342',
+      amount: 1850000.0,
+      fee: 0,
+      note: 'Operating checking initial institutional funding',
+      category: 'Capital Funding',
+      type: 'credit' as const,
+      status: 'completed' as const,
+      receiptNumber: 'HCT-260612-11',
+      fraudFlag: false,
+      createdAt: Timestamp.fromDate(new Date('2026-06-12T15:00:00Z')),
+    },
+    {
+      id: 'tx_keanu_20260718_trs',
+      userId: uid,
+      userName,
+      fromAccountId: 'acct_trs_keanu',
+      recipientName: 'US Treasury Liquidity Desk — Portfolio Settlement',
+      recipientAccount: 'TRSY-2026-8840',
+      amount: 12500000.0,
+      fee: 0,
+      note: 'T-Bill custody allocation settlement (5.15% APY)',
+      category: 'Treasury Settlement',
+      type: 'credit' as const,
+      status: 'completed' as const,
+      receiptNumber: 'HCT-260718-12',
+      fraudFlag: false,
+      createdAt: Timestamp.fromDate(new Date('2026-07-18T11:30:00Z')),
+    },
+    {
+      id: 'tx_keanu_20260801_sav',
+      userId: uid,
+      userName,
+      fromAccountId: 'acct_sav_keanu',
+      recipientName: 'Heritage Reserve — High-Yield Sweep',
+      recipientAccount: 'HCT-HYSA-2026',
+      amount: 4250000.0,
+      fee: 0,
+      note: 'High-yield savings reserve placement (4.65% APY)',
+      category: 'Savings Reserve',
+      type: 'credit' as const,
+      status: 'completed' as const,
+      receiptNumber: 'HCT-260801-13',
+      fraudFlag: false,
+      createdAt: Timestamp.fromDate(new Date('2026-08-01T09:10:00Z')),
+    },
+    {
+      id: 'tx_keanu_20260814_div',
+      userId: uid,
+      userName,
+      fromAccountId: 'acct_trs_keanu',
+      recipientName: 'Quarterly Treasury Yield Distribution',
+      recipientAccount: 'HCT-YIELD-Q3',
+      amount: 160937.5,
+      fee: 0,
+      note: 'Monthly treasury coupon credited to custody reserve',
+      category: 'Interest & Yield',
+      type: 'credit' as const,
+      status: 'completed' as const,
+      receiptNumber: 'HCT-260814-14',
+      fraudFlag: false,
+      createdAt: Timestamp.fromDate(new Date('2026-08-14T16:45:00Z')),
     },
   ];
 }
@@ -780,6 +930,7 @@ export async function updateCustomerProfileSettings(
     preferredLanguage?: SupportedLanguage;
     preferences?: UserPreferences;
     totpEnabled?: boolean;
+    avatarUrl?: string;
   }
 ): Promise<void> {
   if (hasBackendSession() || !hasFirebaseAuth()) {
@@ -814,6 +965,27 @@ export async function markNotificationRead(uid: string, itemId: string): Promise
     await updateDoc(doc(db, 'notifications', uid, 'items', itemId), { read: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `notifications/${uid}/items/${itemId}`);
+  }
+}
+
+export async function markAllNotificationsRead(uid: string, unreadIds: string[]): Promise<void> {
+  if (hasBackendSession() || !hasFirebaseAuth()) {
+    await apiRequest('/api/portal/notifications/read-all', {
+      method: 'POST',
+    });
+    await refreshBackendPortalSync();
+    return;
+  }
+
+  if (unreadIds.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    unreadIds.slice(0, 40).forEach((id) => {
+      batch.update(doc(db, 'notifications', uid, 'items', id), { read: true });
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `notifications/${uid}/items`);
   }
 }
 

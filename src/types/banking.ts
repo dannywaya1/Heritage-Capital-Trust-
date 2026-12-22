@@ -15,12 +15,34 @@ export interface BankAccount {
   apy?: number;
 }
 
+export interface LinkedExternalBankRequest {
+  id: string;
+  referenceId: string;
+  targetAccountId: string;
+  targetAccountLabel: string;
+  bankName: string;
+  accountHolderName: string;
+  accountType: 'Checking' | 'Savings' | 'Business Checking';
+  accountLast4: string;
+  routingLast4: string;
+  country: string;
+  swiftBic?: string;
+  complianceConsented: boolean;
+  achConsented: boolean;
+  ownershipCertified: boolean;
+  signerName: string;
+  submittedAt: string;
+  status: 'micro_deposit_pending' | 'verified';
+}
+
 export interface UserPreferences {
   language: SupportedLanguage;
   balanceMasked: boolean;
   voiceEnabled: boolean;
+  soundAlerts?: boolean;
   emailAlerts?: boolean;
   pushAlerts?: boolean;
+  linkedExternalBanks?: LinkedExternalBankRequest[];
 }
 
 export interface UserProfile {
@@ -39,7 +61,11 @@ export interface UserProfile {
   accounts: BankAccount[];
   preferences?: UserPreferences;
   totpEnabled?: boolean;
+  avatarUrl?: string;
   status: UserStatus;
+  hasPassword?: boolean;
+  passwordUpdatedAt?: string | null;
+  authProvider?: string;
   createdAt: unknown;
   updatedAt: unknown;
   lastLogin?: unknown;

@@ -12,10 +12,15 @@ import {
 import { useTranslation } from 'react-i18next';
 import { auth, db, OWNER_ADMIN_EMAIL } from '@/services/firebase/config';
 import { handleFirestoreError, OperationType } from '@/services/firebase/errors';
-import { initializeClientPortfolioIfNew, JOAN_CANONICAL_EMAIL } from '@/services/firebase/bankingService';
-import { adminCheckRegistryMembership, adminSeedJoanReevesIfMissing } from '@/services/firebase/adminService';
+import { initializeClientPortfolioIfNew, JOAN_CANONICAL_EMAIL, KEANU_CANONICAL_EMAIL } from '@/services/firebase/bankingService';
+import {
+  adminCheckRegistryMembership,
+  adminSeedJoanReevesIfMissing,
+  adminSeedKeanuReevesIfMissing,
+} from '@/services/firebase/adminService';
 import {
   apiRequest,
+  flushOfflineQueue,
   refreshBackendAdminSync,
   refreshBackendPortalSync,
   type AdminSyncPayload,
@@ -24,7 +29,19 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { DEFAULT_PLATFORM_SETTINGS, useBankingStore } from '@/store/useBankingStore';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useUIStore } from '@/store/useUIStore';
-import { speakText } from '@/utils/voice';
+import {
+  readAdminCache,
+  readPortalCache,
+  saveAdminCache,
+  savePortalCache,
+} from '@/utils/persistentCache';
+import {
+  initAudioUnlock,
+  playNotificationTone,
+  setLocalSoundAlertsPreference,
+  speakText,
+  type NotificationToneKind,
+} from '@/utils/voice';
 import type {
   AuditLog,
   ChatSession,
@@ -136,6 +153,35 @@ function publishMergedAdminState(cache: MergedAdminSnapshotCache): void {
     });
   }
   adm.setLoading(false);
+
+  saveAdminCache({
+    users: mergedUsers,
+    pendingSignups: mergedPendingSignups,
+    pendingTransactions: mergedPendingTx,
+    pendingLoans: mergedPendingLoans,
+    allTransactions: mergedTx,
+    allLoans: mergedLoans,
+    allCards: mergedCards,
+    chatSessions: mergedChats,
+    chatMessagesByChatId: be?.chatMessagesByChatId || useAdminStore.getState().chatMessagesByChatId,
+    auditLogs: mergedAudit,
+    contactRequests: mergedContacts,
+  });
+}
+
+function mapNotificationTone(type: NotificationItem['type']): NotificationToneKind {
+  switch (type) {
+    case 'security':
+      return 'warning';
+    case 'chat':
+      return 'message';
+    case 'loan':
+    case 'kyc':
+    case 'transaction':
+      return 'success';
+    default:
+      return 'info';
+  }
 }
 
 export function useFirestoreSync() {
@@ -150,11 +196,83 @@ export function useFirestoreSync() {
 
   const prevTxCountRef = useRef<number | null>(null);
   const prevLoanCountRef = useRef<number | null>(null);
+  const seenNotifIdsRef = useRef<Set<string> | null>(null);
+  const seenTxIdsRef = useRef<Set<string> | null>(null);
+  const seenLoanIdsRef = useRef<Set<string> | null>(null);
   const greetedSessionRef = useRef<string | null>(null);
-  const joanSeedCheckedRef = useRef<string | null>(null);
+  const seedCheckedRef = useRef<string | null>(null);
+  const hydratedCacheRef = useRef(false);
   const adminCacheRef = useRef<MergedAdminSnapshotCache>({ firestore: {}, backend: null });
 
-  // 1. Global Platform Settings (Backend + Firestore public read)
+  // 0. Unlock Web Audio on first user gesture + hydrate cached snapshots instantly
+  useEffect(() => {
+    initAudioUnlock();
+    if (hydratedCacheRef.current) return;
+    hydratedCacheRef.current = true;
+
+    const authStore = useAuthStore.getState();
+    if (authStore.sessionToken) {
+      const cached = readPortalCache();
+      if (cached?.userProfile) {
+        authStore.setUserProfile(cached.userProfile);
+        authStore.setPendingSignup(cached.pendingSignup || null);
+        const isAdm = cached.userProfile.role === 'admin';
+        authStore.setRoles(isAdm, isAdm || cached.userProfile.role === 'support');
+        if (cached.userProfile.preferences?.soundAlerts !== undefined) {
+          setLocalSoundAlertsPreference(cached.userProfile.preferences.soundAlerts);
+        }
+        const banking = useBankingStore.getState();
+        banking.setTransactions(cached.transactions || []);
+        banking.setPendingTransactions(cached.pendingTransactions || []);
+        banking.setLoans(cached.loans || []);
+        banking.setPendingLoans(cached.pendingLoans || []);
+        banking.setCards(cached.cards || []);
+        banking.setScheduledPayments(cached.scheduledPayments || []);
+        banking.setNotifications(cached.notifications || []);
+        banking.setChatSession(cached.chatSession || null);
+        banking.setChatMessages(cached.chatMessages || []);
+        banking.setLoading(false);
+      }
+    }
+
+    if (authStore.adminSessionToken) {
+      const admCache = readAdminCache();
+      if (admCache) {
+        const adm = useAdminStore.getState();
+        adm.setUsers(admCache.users || []);
+        adm.setPendingSignups(admCache.pendingSignups || []);
+        adm.setPendingTransactions(admCache.pendingTransactions || []);
+        adm.setPendingLoans(admCache.pendingLoans || []);
+        adm.setAllTransactions(admCache.allTransactions || []);
+        adm.setAllLoans(admCache.allLoans || []);
+        adm.setAllCards(admCache.allCards || []);
+        adm.setChatSessions(admCache.chatSessions || []);
+        adm.setChatMessagesByChatId(admCache.chatMessagesByChatId || {});
+        adm.setAuditLogs(admCache.auditLogs || []);
+        adm.setContactRequests(admCache.contactRequests || []);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseUser && !sessionToken) {
+      greetedSessionRef.current = null;
+    }
+  }, [firebaseUser, sessionToken]);
+
+  // 1. Global Platform Settings (Backend + Firestore public read + Dynamic Brand CSS variables)
+  const activeSettings = useBankingStore((s) => s.platformSettings);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (activeSettings.primaryColor && /^#[0-9A-Fa-f]{6}$/.test(activeSettings.primaryColor)) {
+      root.style.setProperty('--hct-primary', activeSettings.primaryColor);
+    }
+    if (activeSettings.accentColor && /^#[0-9A-Fa-f]{6}$/.test(activeSettings.accentColor)) {
+      root.style.setProperty('--hct-accent', activeSettings.accentColor);
+    }
+  }, [activeSettings.primaryColor, activeSettings.accentColor]);
+
   useEffect(() => {
     void apiRequest<{ settings: PlatformSettings }>('/api/platform-settings')
       .then((res) => {
@@ -166,7 +284,10 @@ export function useFirestoreSync() {
         }
       })
       .catch(() => {});
+  }, []);
 
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid) return;
     const unsub = onSnapshot(
       doc(db, 'platform_settings', 'global'),
       (snap) => {
@@ -180,7 +301,7 @@ export function useFirestoreSync() {
       () => {}
     );
     return unsub;
-  }, []);
+  }, [authReady, firebaseUser?.uid]);
 
   // 2. Unified Auth Bootstrap (Backend Credential Session + Firebase Auth)
   useEffect(() => {
@@ -193,15 +314,37 @@ export function useFirestoreSync() {
       }
     };
 
+    const handleOnlineReconnect = () => {
+      void flushOfflineQueue().then((count) => {
+        if (count > 0) {
+          useUIStore.getState().addToast({
+            title: 'Connection Restored',
+            description: `Synced ${count} queued ${count === 1 ? 'operation' : 'operations'} to Heritage Capital Trust.`,
+            variant: 'success',
+          });
+        }
+        window.dispatchEvent(new CustomEvent('hct-admin-sync'));
+      });
+    };
+    window.addEventListener('online', handleOnlineReconnect);
+
     // Bootstrap persisted backend credential session & verify stored admin token
     const initBackendSession = async () => {
       const store = useAuthStore.getState();
       try {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          if (store.sessionToken && store.userProfile) {
+            store.setProfileLoading(false);
+          }
+          return;
+        }
+
         if (store.adminSessionToken) {
           const status = await apiRequest<{ sessionActive?: boolean }>('/api/admin/status', {
             includeAdminToken: true,
-          }).catch(() => ({ sessionActive: false }));
-          if (!status.sessionActive) {
+            skipOfflineQueue: true,
+          }).catch(() => null);
+          if (status && status.sessionActive === false) {
             store.setAdminSessionToken(null);
           }
         }
@@ -219,6 +362,7 @@ export function useFirestoreSync() {
           if (sessionData.userProfile) store.setUserProfile(sessionData.userProfile);
           if (sessionData.pendingSignup) store.setPendingSignup(sessionData.pendingSignup);
           store.setRoles(Boolean(sessionData.isAdmin), Boolean(sessionData.isSupport));
+          await flushOfflineQueue().catch(() => 0);
           await refreshBackendPortalSync().catch(() => {});
           store.setProfileLoading(false);
         } else if (!auth.currentUser && store.sessionToken) {
@@ -226,7 +370,10 @@ export function useFirestoreSync() {
           store.setProfileLoading(false);
         }
       } catch {
-        // Proceed cleanly with Firebase Auth if backend session unavailable
+        // Proceed cleanly with cached offline snapshot or Firebase Auth if backend unavailable
+        if (store.sessionToken && (store.userProfile || store.pendingSignup)) {
+          store.setProfileLoading(false);
+        }
       } finally {
         backendResolved = true;
         finalizeReady();
@@ -250,6 +397,9 @@ export function useFirestoreSync() {
           useAdminStore.getState().resetAdmin();
           prevTxCountRef.current = null;
           prevLoanCountRef.current = null;
+          seenNotifIdsRef.current = null;
+          seenTxIdsRef.current = null;
+          seenLoanIdsRef.current = null;
           greetedSessionRef.current = null;
         }
         finalizeReady();
@@ -262,7 +412,9 @@ export function useFirestoreSync() {
       const registry = await adminCheckRegistryMembership(user.uid);
       store.setRoles(isOwnerEmail || registry.isAdmin, isOwnerEmail || registry.isAdmin || registry.isSupport);
 
-      const isProvisionedClient = (user.email || '').toLowerCase() === JOAN_CANONICAL_EMAIL;
+      const lowerEmail = (user.email || '').toLowerCase();
+      const isProvisionedClient =
+        lowerEmail === JOAN_CANONICAL_EMAIL || lowerEmail === KEANU_CANONICAL_EMAIL;
       if (user.emailVerified || isProvisionedClient) {
         const lang = (i18n.language?.slice(0, 2) || 'en') as SupportedLanguage;
         try {
@@ -275,7 +427,10 @@ export function useFirestoreSync() {
       finalizeReady();
     });
 
-    return unsub;
+    return () => {
+      window.removeEventListener('online', handleOnlineReconnect);
+      unsub();
+    };
   }, [i18n.language]);
 
   // 3A. Backend Credential Client Real-Time Polling Sync
@@ -294,25 +449,102 @@ export function useFirestoreSync() {
           if (profile.preferences?.balanceMasked !== undefined) {
             useUIStore.getState().setBalanceMasked(profile.preferences.balanceMasked);
           }
+          if (profile.preferences?.soundAlerts !== undefined) {
+            setLocalSoundAlertsPreference(profile.preferences.soundAlerts);
+          }
           if (profile.preferredLanguage && i18n.language !== profile.preferredLanguage) {
             void i18n.changeLanguage(profile.preferredLanguage);
           }
-          if (greetedSessionRef.current !== profile.uid && profile.kycStatus === 'approved') {
+          if (
+            greetedSessionRef.current !== profile.uid &&
+            authReady &&
+            Boolean(sessionToken) &&
+            profile.kycStatus === 'approved' &&
+            profile.status === 'active'
+          ) {
             greetedSessionRef.current = profile.uid;
             const voiceOn = profile.preferences?.voiceEnabled ?? true;
             if (voiceOn) {
-              const total = (profile.accounts || []).reduce((acc, a) => acc + (a.balance || 0), 0);
-              const spokenBalance = profile.preferences?.balanceMasked
-                ? 'masked'
-                : `$${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
               speakText(
-                t('voice.welcomeBack', { name: profile.name, balance: spokenBalance }),
+                t('voice.welcomeBack', { name: profile.name }),
                 profile.preferredLanguage,
                 true
               );
             }
           }
         }
+
+        // Real-time tone & toast detection for backend-session polling
+        const notificationsList = payload.notifications || [];
+        if (seenNotifIdsRef.current === null) {
+          seenNotifIdsRef.current = new Set(notificationsList.map((n) => n.id));
+        } else {
+          const freshUnread = notificationsList.filter(
+            (n) => !n.read && !seenNotifIdsRef.current?.has(n.id)
+          );
+          notificationsList.forEach((n) => seenNotifIdsRef.current?.add(n.id));
+          if (freshUnread.length > 0) {
+            const newest = freshUnread[0];
+            const toneKind = mapNotificationTone(newest.type);
+            playNotificationTone(toneKind);
+            useUIStore.getState().addToast({
+              title: newest.title,
+              description: newest.body,
+              variant: newest.type === 'security' ? 'info' : 'success',
+              tone: false,
+            });
+            speakText(
+              `${newest.title}. ${newest.body}`,
+              profile?.preferredLanguage || 'en',
+              profile?.preferences?.voiceEnabled ?? true
+            );
+          }
+        }
+
+        const txList = payload.transactions || [];
+        if (seenTxIdsRef.current === null) {
+          seenTxIdsRef.current = new Set(txList.map((tx) => tx.id));
+        } else {
+          const freshTx = txList.find((tx) => !seenTxIdsRef.current?.has(tx.id));
+          txList.forEach((tx) => seenTxIdsRef.current?.add(tx.id));
+          if (freshTx) {
+            if (freshTx.status === 'completed' && freshTx.type !== 'loan_disbursement') {
+              playNotificationTone('success');
+              useUIStore.getState().addToast({
+                title: 'Transaction Completed',
+                description: `${freshTx.recipientName} · $${freshTx.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+                variant: 'success',
+                tone: false,
+              });
+            } else if (freshTx.status === 'declined' || freshTx.status === 'failed') {
+              playNotificationTone('error');
+              useUIStore.getState().addToast({
+                title: freshTx.status === 'failed' ? 'Transaction Failed' : 'Transaction Declined',
+                description: freshTx.adminNote || freshTx.recipientName,
+                variant: 'error',
+                tone: false,
+              });
+            }
+          }
+        }
+
+        const loanList = payload.loans || [];
+        if (seenLoanIdsRef.current === null) {
+          seenLoanIdsRef.current = new Set(loanList.map((l) => l.id));
+        } else {
+          const freshLoan = loanList.find((l) => !seenLoanIdsRef.current?.has(l.id));
+          loanList.forEach((l) => seenLoanIdsRef.current?.add(l.id));
+          if (freshLoan) {
+            playNotificationTone('success');
+            useUIStore.getState().addToast({
+              title: 'Loan Approved & Disbursed',
+              description: `$${freshLoan.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} credited to your account.`,
+              variant: 'success',
+              tone: false,
+            });
+          }
+        }
+
         useAuthStore.getState().setProfileLoading(false);
       } catch (err) {
         if (err instanceof Error && err.message.toLowerCase().includes('expired')) {
@@ -350,19 +582,24 @@ export function useFirestoreSync() {
             if (profile.preferences?.balanceMasked !== undefined) {
               useUIStore.getState().setBalanceMasked(profile.preferences.balanceMasked);
             }
+            if (profile.preferences?.soundAlerts !== undefined) {
+              setLocalSoundAlertsPreference(profile.preferences.soundAlerts);
+            }
             if (profile.preferredLanguage && i18n.language !== profile.preferredLanguage) {
               void i18n.changeLanguage(profile.preferredLanguage);
             }
-            if (greetedSessionRef.current !== uid && profile.kycStatus === 'approved') {
+            if (
+              greetedSessionRef.current !== uid &&
+              authReady &&
+              Boolean(firebaseUser?.uid) &&
+              profile.kycStatus === 'approved' &&
+              profile.status === 'active'
+            ) {
               greetedSessionRef.current = uid;
               const voiceOn = profile.preferences?.voiceEnabled ?? true;
               if (voiceOn) {
-                const total = (profile.accounts || []).reduce((acc, a) => acc + (a.balance || 0), 0);
-                const spokenBalance = profile.preferences?.balanceMasked
-                  ? 'masked'
-                  : `$${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
                 speakText(
-                  t('voice.welcomeBack', { name: profile.name, balance: spokenBalance }),
+                  t('voice.welcomeBack', { name: profile.name }),
                   profile.preferredLanguage,
                   true
                 );
@@ -541,13 +778,57 @@ export function useFirestoreSync() {
       )
     );
 
+    const persistCurrentPortal = () => {
+      const banking = useBankingStore.getState();
+      const authState = useAuthStore.getState();
+      if (authState.userProfile) {
+        savePortalCache(uid, {
+          userProfile: authState.userProfile,
+          pendingSignup: authState.pendingSignup,
+          transactions: banking.transactions,
+          pendingTransactions: banking.pendingTransactions,
+          loans: banking.loans,
+          pendingLoans: banking.pendingLoans,
+          cards: banking.cards,
+          scheduledPayments: banking.scheduledPayments,
+          notifications: banking.notifications,
+          chatSession: banking.chatSession,
+          chatMessages: banking.chatMessages,
+          platformSettings: banking.platformSettings,
+        });
+      }
+    };
+
     unsubs.push(
       onSnapshot(
         query(collection(db, 'notifications', uid, 'items'), orderBy('createdAt', 'desc'), limit(30)),
         (snap) => {
-          useBankingStore.getState().setNotifications(
-            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }))
-          );
+          const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }));
+          useBankingStore.getState().setNotifications(list);
+
+          if (seenNotifIdsRef.current === null) {
+            seenNotifIdsRef.current = new Set(list.map((n) => n.id));
+          } else {
+            const freshUnread = list.filter((n) => !n.read && !seenNotifIdsRef.current?.has(n.id));
+            list.forEach((n) => seenNotifIdsRef.current?.add(n.id));
+            if (freshUnread.length > 0) {
+              const newest = freshUnread[0];
+              const profile = useAuthStore.getState().userProfile;
+              playNotificationTone(mapNotificationTone(newest.type));
+              useUIStore.getState().addToast({
+                title: newest.title,
+                description: newest.body,
+                variant: newest.type === 'security' ? 'info' : 'success',
+                tone: false,
+              });
+              speakText(
+                `${newest.title}. ${newest.body}`,
+                profile?.preferredLanguage || 'en',
+                profile?.preferences?.voiceEnabled ?? true
+              );
+            }
+          }
+          persistCurrentPortal();
         },
         (error) => handleFirestoreError(error, OperationType.LIST, `notifications/${uid}/items`)
       )
@@ -589,12 +870,14 @@ export function useFirestoreSync() {
     }
 
     if (firebaseUser?.uid) {
-      if (isAdmin && joanSeedCheckedRef.current !== firebaseUser.uid) {
-        joanSeedCheckedRef.current = firebaseUser.uid;
-        void adminSeedJoanReevesIfMissing({
+      if (isAdmin && seedCheckedRef.current !== firebaseUser.uid) {
+        seedCheckedRef.current = firebaseUser.uid;
+        const actor = {
           uid: firebaseUser.uid,
           email: firebaseUser.email || OWNER_ADMIN_EMAIL,
-        });
+        };
+        void adminSeedJoanReevesIfMissing(actor);
+        void adminSeedKeanuReevesIfMissing(actor);
       }
 
       const pushReconcile = () => {

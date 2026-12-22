@@ -2,11 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Menu, ShieldCheck, X } from 'lucide-react';
+import { ArrowRight, Menu, Shield, ShieldCheck, Users, Database, X } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { LanguageSelector } from '@/components/LanguageSelector';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { PublicModals } from '@/components/PublicModals';
 import { TREASURY_TICKER_ITEMS } from '@/data/publicCatalog';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useBankingStore } from '@/store/useBankingStore';
 import { useUIStore } from '@/store/useUIStore';
 
@@ -19,7 +21,17 @@ export function PublicLayout({ children }: PublicLayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const settings = useBankingStore((s) => s.platformSettings);
+  const isAdmin = useAuthStore((s) => s.isAdmin);
+  const isSupport = useAuthStore((s) => s.isSupport);
+  const adminSessionToken = useAuthStore((s) => s.adminSessionToken);
   const openModal = useUIStore((s) => s.openModal);
+  const openAdminAuth = useUIStore((s) => s.openAdminAuth);
+
+  const goToExecutive = (path: string) => {
+    setMobileMenuOpen(false);
+    if (adminSessionToken) navigate(path);
+    else openAdminAuth(path);
+  };
 
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -62,9 +74,9 @@ export function PublicLayout({ children }: PublicLayoutProps) {
         </div>
       )}
 
-      {/* Strict 3-Zone Liquid Glass Header + Scrolling USD Financial Benchmark Ticker */}
+      {/* Strict 3-Zone Liquid Glass Header */}
       <header
-        className={`sticky top-0 z-40 transition-all duration-200 ${
+        className={`sticky top-0 z-40 hct-safe-top transition-all duration-200 ${
           scrolled
             ? 'hct-glass border-b border-white/70 shadow-sm'
             : 'bg-white/88 backdrop-blur-md border-b border-slate-200/70'
@@ -92,9 +104,22 @@ export function PublicLayout({ children }: PublicLayoutProps) {
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
+            <div className="hidden md:block">
+              <PWAInstallButton variant="header" />
+            </div>
             <div className="hidden sm:block">
               <LanguageSelector compact />
             </div>
+            {(isAdmin || isSupport) && (
+              <button
+                type="button"
+                onClick={() => goToExecutive('/admin')}
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-[#0A2A5E]/25 bg-[#0A2A5E]/5 hover:bg-[#0A2A5E]/10 text-[#0A2A5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>Executive Console</span>
+              </button>
+            )}
             <Link
               to="/auth/signin"
               className="hidden sm:inline-block text-sm font-medium text-slate-700 hover:text-[#0A2A5E] transition-colors whitespace-nowrap shrink-0 px-1.5 py-2"
@@ -120,25 +145,26 @@ export function PublicLayout({ children }: PublicLayoutProps) {
           </div>
         </div>
 
-        {/* Scrolling USD Financial Benchmark Ticker */}
-        <div
-          aria-label="Institutional USD Rates and Clearing Benchmarks"
-          className="hct-ticker-viewport bg-[#06152D] text-slate-200 border-t border-white/10 h-7 flex items-center overflow-hidden select-none"
-        >
-          <div className="hct-ticker-track">
-            {[...TREASURY_TICKER_ITEMS, ...TREASURY_TICKER_ITEMS].map((item, idx) => (
-              <div
-                key={`${item.label}-${idx}`}
-                className="inline-flex items-center gap-2.5 px-5 sm:px-6 text-[11px] whitespace-nowrap border-r border-white/10"
-              >
-                <span className="font-semibold tracking-wider text-slate-400">{item.label}</span>
-                <span className="font-mono tabular-nums font-semibold text-[#D4AF37]">{item.value}</span>
-                <span className="text-slate-400">{item.note}</span>
-              </div>
-            ))}
-          </div>
-        </div>
       </header>
+
+      {/* Scrolling USD Financial Benchmark Ticker */}
+      <div
+        aria-label="Institutional USD Rates and Clearing Benchmarks"
+        className="hct-ticker-viewport bg-[#06152D] text-slate-200 border-b border-white/10 h-7 flex items-center overflow-hidden select-none"
+      >
+        <div className="hct-ticker-track">
+          {[...TREASURY_TICKER_ITEMS, ...TREASURY_TICKER_ITEMS].map((item, idx) => (
+            <div
+              key={`${item.label}-${idx}`}
+              className="inline-flex items-center gap-2.5 px-5 sm:px-6 text-[11px] whitespace-nowrap border-r border-white/10"
+            >
+              <span className="font-semibold tracking-wider text-slate-400">{item.label}</span>
+              <span className="font-mono tabular-nums font-semibold text-[#D4AF37]">{item.value}</span>
+              <span className="text-slate-400">{item.note}</span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {/* Mobile Navigation Drawer */}
       <AnimatePresence>
@@ -159,7 +185,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
               exit={{ x: '100%' }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-80 max-w-[85vw] h-full hct-liquid-modal p-6 flex flex-col justify-between shadow-2xl"
+              className="w-80 max-w-[85vw] h-full hct-liquid-modal p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] flex flex-col justify-between shadow-2xl overflow-y-auto"
             >
               <div className="space-y-6">
                 <div className="flex items-center justify-between pb-4 border-b border-slate-200">
@@ -195,6 +221,46 @@ export function PublicLayout({ children }: PublicLayoutProps) {
                   })}
                 </div>
 
+                {(isAdmin || isSupport) && (
+                  <div className="pt-4 border-t border-slate-200 space-y-1.5">
+                    <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Executive Control Plane
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => goToExecutive('/admin')}
+                      className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0A2A5E] flex items-center justify-between"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Shield className="w-4 h-4 text-[#D4AF37]" /> Executive Overview
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => goToExecutive('/admin?tab=users')}
+                      className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0A2A5E] flex items-center justify-between"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Users className="w-4 h-4 text-[#D4AF37]" /> Manage All Users
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => goToExecutive('/admin?tab=settings')}
+                        className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0A2A5E] flex items-center justify-between"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Database className="w-4 h-4 text-[#D4AF37]" /> Platform &amp; Settings
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-600">Language</span>
                   <LanguageSelector />
@@ -202,6 +268,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
               </div>
 
               <div className="space-y-3 pt-6 border-t border-slate-200">
+                <PWAInstallButton variant="sidebar" />
                 <Link
                   to="/auth/signin"
                   onClick={() => setMobileMenuOpen(false)}
@@ -227,14 +294,17 @@ export function PublicLayout({ children }: PublicLayoutProps) {
       </main>
 
       {/* Unified Institutional Footer */}
-      <footer className="bg-[#06152D] text-slate-300 py-14 border-t border-white/10">
-        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-4 gap-10 pb-10 border-b border-white/10">
+      <footer className="bg-[#06152D] text-slate-300 pt-12 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] border-t border-white/10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-4 gap-8 sm:gap-10 pb-10 border-b border-white/10">
           <div className="md:col-span-2 space-y-4">
             <BrandMark tone="light" navigateTo="/" />
             <p className="text-xs text-slate-400 max-w-md leading-relaxed">
               Heritage Capital Trust N.A. Member FDIC. Institutional USD custody, commercial treasury, and private client credit facilities governed under federal banking standards.
             </p>
-            <LanguageSelector variant="dark" />
+            <div className="flex flex-wrap items-center gap-3">
+              <LanguageSelector variant="dark" />
+              <PWAInstallButton variant="footer" />
+            </div>
           </div>
           <div className="space-y-2.5 text-xs">
             <p className="font-semibold text-white mb-3">Institution</p>
@@ -280,6 +350,15 @@ export function PublicLayout({ children }: PublicLayoutProps) {
             <Link to="/auth/signin" className="block hover:text-white pt-1">
               Client Portal Sign In
             </Link>
+            {(isAdmin || isSupport) && (
+              <button
+                type="button"
+                onClick={() => goToExecutive('/admin')}
+                className="block text-[#D4AF37] hover:text-white text-left font-medium cursor-pointer"
+              >
+                Executive Control Plane
+              </button>
+            )}
           </div>
         </div>
         <div className="max-w-7xl mx-auto px-6 pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">

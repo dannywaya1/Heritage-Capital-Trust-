@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { signInWithPopup } from 'firebase/auth';
-import { Eye, EyeOff, Fingerprint, KeyRound, Lock, Mail, Mic, ShieldCheck, X } from 'lucide-react';
+import { Eye, EyeOff, Fingerprint, KeyRound, Lock, Mail, Mic, ShieldCheck, WifiOff, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { auth, googleProvider } from '@/services/firebase/config';
 import {
@@ -13,8 +13,10 @@ import {
 } from '@/services/api/portalApi';
 import { BrandMark } from '@/components/BrandMark';
 import { LanguageSelector } from '@/components/LanguageSelector';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
+import { readPortalCache } from '@/utils/persistentCache';
 import { startVoiceRecognition } from '@/utils/voice';
 import type { PendingSignup, SupportedLanguage, UserProfile } from '@/types/banking';
 
@@ -22,6 +24,9 @@ export function SignInPage() {
   const { i18n } = useTranslation();
   const navigate = useNavigate();
   const addToast = useUIStore((s) => s.addToast);
+  const isOnline = useOnlineStatus();
+  const sessionToken = useAuthStore((s) => s.sessionToken);
+  const cachedVault = !isOnline && sessionToken ? readPortalCache() : null;
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -224,9 +229,30 @@ export function SignInPage() {
             </p>
           </div>
 
+          {!isOnline && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Offline Connectivity Detected</span>
+              </div>
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                New sign-in requires internet verification. Any previously verified session on this browser remains accessible offline.
+              </p>
+              {cachedVault?.userProfile && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/dashboard')}
+                  className="w-full py-2 px-3 rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F] cursor-pointer"
+                >
+                  Open Cached Vault ({cachedVault.userProfile.name})
+                </button>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !isOnline}
             onClick={() => void handleGoogleSignIn()}
             className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#0A2A5E] hover:bg-[#1E4B8F] text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer"
           >

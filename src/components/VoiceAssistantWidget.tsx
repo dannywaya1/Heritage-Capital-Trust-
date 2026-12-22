@@ -10,6 +10,9 @@ import { speakText, startVoiceRecognition } from '@/utils/voice';
 export function VoiceAssistantWidget() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const authReady = useAuthStore((s) => s.authReady);
+  const firebaseUser = useAuthStore((s) => s.firebaseUser);
+  const sessionToken = useAuthStore((s) => s.sessionToken);
   const userProfile = useAuthStore((s) => s.userProfile);
   const openModal = useUIStore((s) => s.openModal);
   const setChatOpen = useUIStore((s) => s.setChatOpen);
@@ -17,7 +20,15 @@ export function VoiceAssistantWidget() {
 
   const [listening, setListening] = useState(false);
 
-  if (!userProfile || userProfile.kycStatus !== 'approved') return null;
+  if (
+    !authReady ||
+    (!firebaseUser && !sessionToken) ||
+    !userProfile ||
+    userProfile.kycStatus !== 'approved' ||
+    userProfile.status !== 'active'
+  ) {
+    return null;
+  }
 
   const handleListen = () => {
     setListening(true);
@@ -67,7 +78,7 @@ export function VoiceAssistantWidget() {
   };
 
   return (
-    <div className="fixed bottom-4 left-4 sm:bottom-5 sm:left-5 z-40 no-print">
+    <div className="fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] left-4 sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:left-5 z-40 no-print">
       <button
         type="button"
         onClick={handleListen}

@@ -3,12 +3,18 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   ArrowRightLeft,
+  Building2,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FileText,
+  Landmark,
+  Plus,
+  Printer,
   ShieldCheck,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -16,16 +22,19 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useBankingStore } from '@/store/useBankingStore';
 import { useUIStore } from '@/store/useUIStore';
 import { updateCustomerProfileSettings } from '@/services/firebase/bankingService';
+import { ExternalBankLinkModal } from '@/components/dashboard/ExternalBankLinkModal';
+import { downloadExternalBankFormPng } from '@/utils/externalBankDocExport';
 import {
   formatUSD,
   maskAccountNumber,
   maskIban,
   maskRoutingNumber,
 } from '@/utils/format';
-import type { BankAccount } from '@/types/banking';
+import type { BankAccount, LinkedExternalBankRequest } from '@/types/banking';
 
 export function AccountsPage() {
   const userProfile = useAuthStore((s) => s.userProfile);
+  const setUserProfile = useAuthStore((s) => s.setUserProfile);
   const transactions = useBankingStore((s) => s.transactions);
   const balanceMasked = useUIStore((s) => s.balanceMasked);
   const setBalanceMasked = useUIStore((s) => s.setBalanceMasked);
@@ -37,8 +46,12 @@ export function AccountsPage() {
   const [detailAccount, setDetailAccount] = useState<BankAccount | null>(null);
   const [innerFedwireNotesOpen, setInnerFedwireNotesOpen] = useState(false);
   const [unmaskedIds, setUnmaskedIds] = useState<Record<string, boolean>>({});
+  const [externalModalOpen, setExternalModalOpen] = useState(false);
+  const [selectedExternalRecord, setSelectedExternalRecord] = useState<LinkedExternalBankRequest | null>(null);
+  const [removingBankId, setRemovingBankId] = useState<string | null>(null);
 
   const accounts = userProfile?.accounts || [];
+  const linkedExternalBanks = userProfile?.preferences?.linkedExternalBanks || [];
 
   const handleToggleGlobalMask = async () => {
     const next = !balanceMasked;
@@ -46,18 +59,72 @@ export function AccountsPage() {
     setUnmaskedIds({});
     if (userProfile) {
       try {
+        const nextPreferences = {
+          language: userProfile.preferredLanguage,
+          voiceEnabled: userProfile.preferences?.voiceEnabled ?? true,
+          emailAlerts: userProfile.preferences?.emailAlerts ?? true,
+          pushAlerts: userProfile.preferences?.pushAlerts ?? true,
+          ...userProfile.preferences,
+          balanceMasked: next,
+        };
         await updateCustomerProfileSettings(userProfile.uid, {
-          preferences: {
-            language: userProfile.preferredLanguage,
-            balanceMasked: next,
-            voiceEnabled: userProfile.preferences?.voiceEnabled ?? true,
-            emailAlerts: userProfile.preferences?.emailAlerts ?? true,
-            pushAlerts: userProfile.preferences?.pushAlerts ?? true,
-          },
+          preferences: nextPreferences,
+        });
+        setUserProfile({
+          ...userProfile,
+          preferences: nextPreferences,
         });
       } catch {
         // Keep local state
       }
+    }
+  };
+
+  const handleDownloadBlankExternalForm = async () => {
+    await downloadExternalBankFormPng({
+      mode: 'blank',
+      customerName: userProfile?.name,
+      customerEmail: userProfile?.email,
+    });
+    addToast({
+      title: 'Blank External Bank Form Downloaded',
+      description: 'Print-ready 2000×2600px customer request & compliance form saved.',
+      variant: 'info',
+    });
+  };
+
+  const handleRemoveLinkedBank = async (record: LinkedExternalBankRequest) => {
+    if (!userProfile) return;
+    setRemovingBankId(record.id);
+    try {
+      const remaining = linkedExternalBanks.filter((item) => item.id !== record.id);
+      const nextPreferences = {
+        language: userProfile.preferredLanguage,
+        balanceMasked: userProfile.preferences?.balanceMasked ?? false,
+        voiceEnabled: userProfile.preferences?.voiceEnabled ?? true,
+        ...userProfile.preferences,
+        linkedExternalBanks: remaining,
+      };
+      await updateCustomerProfileSettings(userProfile.uid, {
+        preferences: nextPreferences,
+      });
+      setUserProfile({
+        ...userProfile,
+        preferences: nextPreferences,
+      });
+      addToast({
+        title: 'External Bank Request Removed',
+        description: `${record.bankName} (••••${record.accountLast4}) removed from saved authorizations.`,
+        variant: 'info',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Unable to Remove Request',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        variant: 'error',
+      });
+    } finally {
+      setRemovingBankId(null);
     }
   };
 
@@ -230,6 +297,135 @@ export function AccountsPage() {
         })}
       </div>
 
+      {/* Documents & External Bank Linking Hub */}
+      <section className="hct-liquid-glass rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#0A2A5E]">
+              <Landmark className="w-4 h-4 text-[#B68D1F]" />
+              <span>Documents &amp; External Bank Linking</span>
+            </div>
+            <h2 className="font-serif text-xl sm:text-2xl font-semibold text-slate-900">
+              External Bank Link &amp; ACH Consent Forms
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Submit your preferred external bank coordinates with NACHA micro-deposit and BSA/AML compliance consent, or download a blank print-ready PNG request form. Linking an external institution carries $0.00 in fees.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void handleDownloadBlankExternalForm()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-slate-300 bg-white/85 text-xs font-semibold text-slate-800 hover:bg-white cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#0A2A5E]" />
+              Download Blank Request Form (PNG)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedExternalRecord(null);
+                setExternalModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#F3D878]" />
+              Link External Bank &amp; Consent Form
+            </button>
+          </div>
+        </div>
+
+        {linkedExternalBanks.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white/60 p-6 text-center space-y-2">
+            <Building2 className="w-6 h-6 text-[#0A2A5E]/60 mx-auto" />
+            <p className="text-sm font-semibold text-slate-800">
+              No external bank authorizations on file yet
+            </p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Use the form above to record your chosen external bank, complete ownership and compliance consents, and export a 2000×2600 PNG or printable authorization sheet.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {linkedExternalBanks.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200/85 bg-white/80 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {item.bankName}
+                    </p>
+                    <span className="font-mono text-xs text-slate-600">
+                      {item.accountType} · Acct ••••{item.accountLast4} · ABA •••••{item.routingLast4}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                    <span>Linked to: {item.targetAccountLabel}</span>
+                    <span className="font-mono">{item.referenceId}</span>
+                    <span>
+                      Submitted{' '}
+                      {new Date(item.submittedAt).toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        item.status === 'verified' ? 'text-emerald-700' : 'text-[#0A2A5E]'
+                      }`}
+                    >
+                      {item.status === 'verified' ? 'Verified' : 'Micro-Deposit Pending'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadExternalBankFormPng({
+                        mode: 'filled',
+                        customerName: userProfile?.name,
+                        customerEmail: userProfile?.email,
+                        record: item,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#0A2A5E]" />
+                    Download PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedExternalRecord(item);
+                      setExternalModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#0A2A5E]" />
+                    View / Print
+                  </button>
+                  <button
+                    type="button"
+                    disabled={removingBankId === item.id}
+                    onClick={() => void handleRemoveLinkedBank(item)}
+                    className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg border border-rose-200 bg-rose-50/70 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Liquid Glass Account Coordinates Modal + Inner Fedwire Cutoff Instructions */}
       <AnimatePresence>
         {detailAccount && (
@@ -381,6 +577,15 @@ export function AccountsPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ExternalBankLinkModal
+        open={externalModalOpen}
+        onClose={() => {
+          setExternalModalOpen(false);
+          setSelectedExternalRecord(null);
+        }}
+        initialRecord={selectedExternalRecord}
+      />
     </div>
   );
 }

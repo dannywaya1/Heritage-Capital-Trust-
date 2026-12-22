@@ -38,7 +38,7 @@
   },
   "voice": {
     "welcome": "Welcome to Heritage Capital Trust, {{name}}. Your account is active.",
-    "welcomeBack": "Welcome back, {{name}}. Your consolidated USD balance is {{balance}}.",
+    "welcomeBack": "Welcome back to Heritage Capital Trust, {{name}}. Your custody session is active.",
     "transferCompleted": "Transfer of {{amount}} to {{recipient}} has been completed.",
     "transferDeclined": "Your transaction was declined. Please review the details or contact support.",
     "loanApproved": "Your loan of {{amount}} has been approved and credited.",

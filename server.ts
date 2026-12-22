@@ -18,6 +18,9 @@ const OWNER_ADMIN_EMAIL = 'de264917@gmail.com';
 const JOAN_EMAIL = 'joancdy@gmail.com';
 const JOAN_USERNAME = 'joanreeves';
 const JOAN_UID = 'client_joanreeves';
+const KEANU_EMAIL = 'keanu111400@gmail.com';
+const KEANU_USERNAME = 'keanureeves';
+const KEANU_UID = 'client_keanureeves';
 
 type AccountTier = 'Personal' | 'Premium' | 'Private';
 type UserRole = 'customer' | 'admin' | 'support';
@@ -31,6 +34,26 @@ interface BankAccount {
   iban: string;
   balance: number;
   apy?: number;
+}
+
+interface StoredLinkedExternalBank {
+  id: string;
+  referenceId: string;
+  targetAccountId: string;
+  targetAccountLabel: string;
+  bankName: string;
+  accountHolderName: string;
+  accountType: 'Checking' | 'Savings' | 'Business Checking';
+  accountLast4: string;
+  routingLast4: string;
+  country: string;
+  swiftBic?: string;
+  complianceConsented: boolean;
+  achConsented: boolean;
+  ownershipCertified: boolean;
+  signerName: string;
+  submittedAt: string;
+  status: 'micro_deposit_pending' | 'verified';
 }
 
 interface StoredUser {
@@ -51,10 +74,13 @@ interface StoredUser {
     language: string;
     balanceMasked: boolean;
     voiceEnabled: boolean;
+    soundAlerts?: boolean;
     emailAlerts?: boolean;
     pushAlerts?: boolean;
+    linkedExternalBanks?: StoredLinkedExternalBank[];
   };
   totpEnabled?: boolean;
+  avatarUrl?: string;
   status: UserStatus;
   createdAt: string;
   updatedAt: string;
@@ -404,6 +430,8 @@ function createInitialStore(): StoreData {
   const now = new Date().toISOString();
   const joanPassSalt = crypto.randomBytes(16).toString('hex');
   const joanInitialPassword = process.env.JOAN_INITIAL_PASSWORD || 'June111';
+  const keanuPassSalt = crypto.randomBytes(16).toString('hex');
+  const keanuInitialPassword = process.env.KEANU_INITIAL_PASSWORD || 'Admin111';
 
   return {
     signingKey: crypto.randomBytes(32).toString('hex'),
@@ -445,6 +473,61 @@ function createInitialStore(): StoreData {
           language: 'en',
           balanceMasked: false,
           voiceEnabled: true,
+          soundAlerts: true,
+          emailAlerts: true,
+          pushAlerts: true,
+        },
+        totpEnabled: false,
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+      },
+      [KEANU_UID]: {
+        uid: KEANU_UID,
+        username: KEANU_USERNAME,
+        name: 'Keanu Reeves',
+        email: KEANU_EMAIL,
+        phone: '+1 (310) 555-0194',
+        address: '100 Wilshire Boulevard, Suite 1800, Santa Monica, CA 90401',
+        employment: 'Executive Managing Principal',
+        tier: 'Private',
+        role: 'admin',
+        kycStatus: 'approved',
+        preferredLanguage: 'en',
+        accounts: [
+          {
+            accountId: 'acct_chk_keanu',
+            type: 'Checking',
+            number: '885124903104',
+            routingNumber: '021000021',
+            iban: 'US84HCTB021000021885124903104',
+            balance: 1850000.0,
+            apy: 0.45,
+          },
+          {
+            accountId: 'acct_sav_keanu',
+            type: 'Savings',
+            number: '885124903201',
+            routingNumber: '021000021',
+            iban: 'US84HCTB021000021885124903201',
+            balance: 4250000.0,
+            apy: 4.65,
+          },
+          {
+            accountId: 'acct_trs_keanu',
+            type: 'Treasury',
+            number: '885124903308',
+            routingNumber: '021000021',
+            iban: 'US84HCTB021000021885124903308',
+            balance: 12500000.0,
+            apy: 5.15,
+          },
+        ],
+        preferences: {
+          language: 'en',
+          balanceMasked: false,
+          voiceEnabled: true,
+          soundAlerts: true,
           emailAlerts: true,
           pushAlerts: true,
         },
@@ -460,6 +543,12 @@ function createInitialStore(): StoreData {
         uid: JOAN_UID,
         salt: joanPassSalt,
         hash: hashSecret(joanInitialPassword, joanPassSalt),
+        updatedAt: now,
+      },
+      [KEANU_UID]: {
+        uid: KEANU_UID,
+        salt: keanuPassSalt,
+        hash: hashSecret(keanuInitialPassword, keanuPassSalt),
         updatedAt: now,
       },
     },
@@ -535,6 +624,74 @@ function createInitialStore(): StoreData {
         fraudFlag: false,
         createdAt: '2026-08-03T09:45:00.000Z',
       },
+      tx_keanu_20260612_fund: {
+        id: 'tx_keanu_20260612_fund',
+        userId: KEANU_UID,
+        userName: 'Keanu Reeves',
+        fromAccountId: 'acct_chk_keanu',
+        recipientName: 'Heritage Capital Trust — Private Capital Funding',
+        recipientAccount: 'FEDWIRE-7710342',
+        amount: 1850000.0,
+        fee: 0,
+        note: 'Operating checking initial institutional funding',
+        category: 'Capital Funding',
+        type: 'credit',
+        status: 'completed',
+        receiptNumber: 'HCT-260612-11',
+        fraudFlag: false,
+        createdAt: '2026-06-12T15:00:00.000Z',
+      },
+      tx_keanu_20260718_trs: {
+        id: 'tx_keanu_20260718_trs',
+        userId: KEANU_UID,
+        userName: 'Keanu Reeves',
+        fromAccountId: 'acct_trs_keanu',
+        recipientName: 'US Treasury Liquidity Desk — Portfolio Settlement',
+        recipientAccount: 'TRSY-2026-8840',
+        amount: 12500000.0,
+        fee: 0,
+        note: 'T-Bill custody allocation settlement (5.15% APY)',
+        category: 'Treasury Settlement',
+        type: 'credit',
+        status: 'completed',
+        receiptNumber: 'HCT-260718-12',
+        fraudFlag: false,
+        createdAt: '2026-07-18T11:30:00.000Z',
+      },
+      tx_keanu_20260801_sav: {
+        id: 'tx_keanu_20260801_sav',
+        userId: KEANU_UID,
+        userName: 'Keanu Reeves',
+        fromAccountId: 'acct_sav_keanu',
+        recipientName: 'Heritage Reserve — High-Yield Sweep',
+        recipientAccount: 'HCT-HYSA-2026',
+        amount: 4250000.0,
+        fee: 0,
+        note: 'High-yield savings reserve placement (4.65% APY)',
+        category: 'Savings Reserve',
+        type: 'credit',
+        status: 'completed',
+        receiptNumber: 'HCT-260801-13',
+        fraudFlag: false,
+        createdAt: '2026-08-01T09:10:00.000Z',
+      },
+      tx_keanu_20260814_div: {
+        id: 'tx_keanu_20260814_div',
+        userId: KEANU_UID,
+        userName: 'Keanu Reeves',
+        fromAccountId: 'acct_trs_keanu',
+        recipientName: 'Quarterly Treasury Yield Distribution',
+        recipientAccount: 'HCT-YIELD-Q3',
+        amount: 160937.5,
+        fee: 0,
+        note: 'Monthly treasury coupon credited to custody reserve',
+        category: 'Interest & Yield',
+        type: 'credit',
+        status: 'completed',
+        receiptNumber: 'HCT-260814-14',
+        fraudFlag: false,
+        createdAt: '2026-08-14T16:45:00.000Z',
+      },
     },
     pendingLoans: {},
     loans: {},
@@ -555,6 +712,22 @@ function createInitialStore(): StoreData {
         spentMonth: 0,
         createdAt: now,
       },
+      card_cc_keanureeves: {
+        id: 'card_cc_keanureeves',
+        userId: KEANU_UID,
+        accountId: 'acct_chk_keanu',
+        cardType: 'credit',
+        cardholderName: 'KEANU REEVES',
+        last4: '9104',
+        maskedPan: '4532 •••• •••• 9104',
+        expiry: '09/30',
+        tier: 'Private',
+        status: 'active',
+        dailyLimit: 50000,
+        monthlyLimit: 250000,
+        spentMonth: 4280,
+        createdAt: now,
+      },
     },
     scheduledPayments: {},
     notifications: {
@@ -565,6 +738,18 @@ function createInitialStore(): StoreData {
           type: 'system',
           title: 'Private Portfolio Synchronized',
           body: 'Welcome Joan Luiser. Your USD Checking, High-Yield Savings, and $200,000 Private Credit Card are active.',
+          read: false,
+          link: '/dashboard/accounts',
+          createdAt: now,
+        },
+      ],
+      [KEANU_UID]: [
+        {
+          id: 'notif_keanu_welcome',
+          userId: KEANU_UID,
+          type: 'system',
+          title: 'Executive Portfolio & Funds Active',
+          body: 'Welcome Keanu Reeves. Your Checking ($1.85M), High-Yield Savings ($4.25M), Treasury Custody ($12.50M), and Executive Console access are synchronized.',
           read: false,
           link: '/dashboard/accounts',
           createdAt: now,
@@ -595,11 +780,11 @@ function loadStore(): StoreData {
       return fresh;
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<StoreData>;
+    const parsed = JSON.parse(raw) as Partial<StoreData> & Record<string, unknown>;
     const defaults = createInitialStore();
     const merged: StoreData = {
-      ...defaults,
-      ...parsed,
+      signingKey: typeof parsed.signingKey === 'string' && parsed.signingKey ? parsed.signingKey : defaults.signingKey,
+      claimedPasscode: parsed.claimedPasscode ?? null,
       users: parsed.users || defaults.users,
       pendingSignups: parsed.pendingSignups || {},
       credentials: parsed.credentials || defaults.credentials,
@@ -622,24 +807,69 @@ function loadStore(): StoreData {
       adminSessions: parsed.adminSessions || {},
     };
 
-    // Ensure Joan Luiser credential exists if her account exists and wasn't explicitly deleted
-    if (!merged.deletedUserEmails.includes(JOAN_EMAIL)) {
-      const existingJoan = Object.values(merged.users).find(
-        (u) => u.email.toLowerCase() === JOAN_EMAIL
+    let reconciled = false;
+
+    const ensureSeededClient = (opts: {
+      uid: string;
+      email: string;
+      initialPwd: string;
+      cardIds: string[];
+      txPrefix: string;
+    }) => {
+      if (merged.deletedUserEmails.includes(opts.email)) return;
+      const existing = Object.values(merged.users).find(
+        (u) => u.email.toLowerCase() === opts.email
       );
-      if (!existingJoan) {
-        merged.users[JOAN_UID] = defaults.users[JOAN_UID];
-        merged.credentials[JOAN_UID] = defaults.credentials[JOAN_UID];
-        Object.entries(defaults.cards).forEach(([k, v]) => {
-          if (!merged.deletedCardIds.includes(k) && !merged.cards[k]) merged.cards[k] = v;
+      if (!existing) {
+        merged.users[opts.uid] = defaults.users[opts.uid];
+        merged.credentials[opts.uid] = defaults.credentials[opts.uid];
+        opts.cardIds.forEach((cid) => {
+          if (!merged.deletedCardIds.includes(cid) && !merged.cards[cid] && defaults.cards[cid]) {
+            merged.cards[cid] = defaults.cards[cid];
+          }
         });
         Object.entries(defaults.transactions).forEach(([k, v]) => {
-          if (!merged.deletedTxIds.includes(k) && !merged.transactions[k]) merged.transactions[k] = v;
+          if (k.startsWith(opts.txPrefix) && !merged.deletedTxIds.includes(k) && !merged.transactions[k]) {
+            merged.transactions[k] = v;
+          }
         });
-      } else if (!merged.credentials[existingJoan.uid]) {
-        const joanPwd = process.env.JOAN_INITIAL_PASSWORD || 'June111';
-        setPasswordForUid(merged, existingJoan.uid, joanPwd);
+        if (!merged.notifications[opts.uid] && defaults.notifications[opts.uid]) {
+          merged.notifications[opts.uid] = defaults.notifications[opts.uid];
+        }
+        reconciled = true;
+      } else {
+        if (!merged.credentials[existing.uid]) {
+          setPasswordForUid(merged, existing.uid, opts.initialPwd);
+          reconciled = true;
+        }
+        if (merged.users[existing.uid] && existing.uid === KEANU_UID) {
+          // Ensure Keanu keeps full accounts array if somehow empty
+          if (!Array.isArray(existing.accounts) || existing.accounts.length === 0) {
+            existing.accounts = defaults.users[KEANU_UID].accounts;
+            reconciled = true;
+          }
+        }
       }
+    };
+
+    ensureSeededClient({
+      uid: JOAN_UID,
+      email: JOAN_EMAIL,
+      initialPwd: process.env.JOAN_INITIAL_PASSWORD || 'June111',
+      cardIds: ['card_cc_joanreeves'],
+      txPrefix: 'tx_joan_',
+    });
+
+    ensureSeededClient({
+      uid: KEANU_UID,
+      email: KEANU_EMAIL,
+      initialPwd: process.env.KEANU_INITIAL_PASSWORD || 'Admin111',
+      cardIds: ['card_cc_keanureeves'],
+      txPrefix: 'tx_keanu_',
+    });
+
+    if (reconciled) {
+      saveStore(merged);
     }
 
     return merged;
@@ -808,6 +1038,16 @@ function findUserByIdentifier(identifier: string): StoredUser | undefined {
   );
 }
 
+function sanitizeUser(user: StoredUser) {
+  const cred = store.credentials[user.uid];
+  return {
+    ...user,
+    hasPassword: Boolean(cred),
+    passwordUpdatedAt: cred?.updatedAt || null,
+    authProvider: cred ? 'Credentials + Portal' : 'Federated / Pending',
+  };
+}
+
 function findPendingByIdentifier(identifier: string): StoredPendingSignup | undefined {
   const clean = identifier.trim().toLowerCase();
   if (!clean) return undefined;
@@ -887,7 +1127,7 @@ function requireAdminAuth(req: Request, res: Response, next: NextFunction): void
 async function startServer() {
   const app = express();
   app.set('trust proxy', true);
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'operational', institution: 'Heritage Capital Trust', currency: 'USD' });
@@ -967,7 +1207,7 @@ async function startServer() {
     res.json({
       token,
       uid: targetUid,
-      userProfile: user || null,
+      userProfile: user ? sanitizeUser(user) : null,
       pendingSignup: pending || null,
       isAdmin,
       isSupport,
@@ -1094,7 +1334,7 @@ async function startServer() {
     res.json({
       authenticated: true,
       uid: session.uid,
-      userProfile: user,
+      userProfile: user ? sanitizeUser(user) : null,
       pendingSignup: pending,
       isAdmin,
       isSupport,
@@ -1171,7 +1411,7 @@ async function startServer() {
     const chatId = `chat_${uid}`;
 
     res.json({
-      userProfile,
+      userProfile: userProfile ? sanitizeUser(userProfile) : null,
       pendingSignup,
       transactions: sortDescByDate(Object.values(store.transactions).filter((t) => t.userId === uid)),
       pendingTransactions: sortDescByDate(Object.values(store.pendingTransactions).filter((t) => t.userId === uid)),
@@ -1397,17 +1637,65 @@ async function startServer() {
     if (typeof preferredLanguage === 'string') user.preferredLanguage = preferredLanguage;
     if (typeof totpEnabled === 'boolean') user.totpEnabled = totpEnabled;
     if (preferences && typeof preferences === 'object') {
+      const incomingBanks: StoredLinkedExternalBank[] | undefined = Array.isArray(preferences.linkedExternalBanks)
+        ? preferences.linkedExternalBanks
+            .slice(0, 10)
+            .filter((b: unknown): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+            .map((b: Record<string, unknown>): StoredLinkedExternalBank => ({
+              id: String(b.id || `ext_${Date.now()}`).slice(0, 64),
+              referenceId: String(b.referenceId || '').slice(0, 48),
+              targetAccountId: String(b.targetAccountId || '').slice(0, 64),
+              targetAccountLabel: String(b.targetAccountLabel || '').slice(0, 80),
+              bankName: String(b.bankName || '').slice(0, 120),
+              accountHolderName: String(b.accountHolderName || '').slice(0, 120),
+              accountType:
+                b.accountType === 'Savings' || b.accountType === 'Business Checking'
+                  ? b.accountType
+                  : 'Checking',
+              accountLast4: String(b.accountLast4 || '').replace(/\D/g, '').slice(-4),
+              routingLast4: String(b.routingLast4 || '').replace(/\D/g, '').slice(-4),
+              country: String(b.country || 'United States').slice(0, 80),
+              swiftBic: b.swiftBic ? String(b.swiftBic).slice(0, 24) : undefined,
+              complianceConsented: Boolean(b.complianceConsented),
+              achConsented: Boolean(b.achConsented),
+              ownershipCertified: Boolean(b.ownershipCertified),
+              signerName: String(b.signerName || '').slice(0, 120),
+              submittedAt: String(b.submittedAt || new Date().toISOString()).slice(0, 40),
+              status: b.status === 'verified' ? 'verified' : 'micro_deposit_pending',
+            }))
+        : user.preferences?.linkedExternalBanks;
+
       user.preferences = {
         language: preferences.language || user.preferredLanguage || 'en',
         balanceMasked: Boolean(preferences.balanceMasked),
         voiceEnabled: preferences.voiceEnabled ?? true,
+        soundAlerts: preferences.soundAlerts ?? user.preferences?.soundAlerts ?? true,
         emailAlerts: preferences.emailAlerts ?? true,
         pushAlerts: preferences.pushAlerts ?? true,
+        ...(incomingBanks ? { linkedExternalBanks: incomingBanks } : {}),
       };
     }
     user.updatedAt = new Date().toISOString();
     saveStore(store);
-    res.json({ ok: true, userProfile: user, message: 'Profile and security preferences updated.' });
+    res.json({ ok: true, userProfile: sanitizeUser(user), message: 'Profile and security preferences updated.' });
+  });
+
+  app.post('/api/portal/avatar', requireClientAuth, (req, res) => {
+    const { clientSession } = req as Request & { clientSession: ClientSessionRecord };
+    const user = store.users[clientSession.uid];
+    if (!user) {
+      res.status(404).json({ error: 'Client profile not found.' });
+      return;
+    }
+    const { avatarUrl } = req.body ?? {};
+    if (avatarUrl !== '' && (typeof avatarUrl !== 'string' || (!avatarUrl.startsWith('https://') && !avatarUrl.startsWith('data:image/')))) {
+      res.status(400).json({ error: 'Invalid avatar format.' });
+      return;
+    }
+    user.avatarUrl = avatarUrl ? avatarUrl.slice(0, 600000) : '';
+    user.updatedAt = new Date().toISOString();
+    saveStore(store);
+    res.json({ ok: true, userProfile: sanitizeUser(user), message: avatarUrl ? 'Client portrait saved securely.' : 'Client portrait removed.' });
   });
 
   app.patch('/api/portal/notifications/:id/read', requireClientAuth, (req, res) => {
@@ -1418,6 +1706,20 @@ async function startServer() {
       item.read = true;
       saveStore(store);
     }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/portal/notifications/read-all', requireClientAuth, (req, res) => {
+    const { clientSession } = req as Request & { clientSession: ClientSessionRecord };
+    const list = store.notifications[clientSession.uid] || [];
+    let changed = false;
+    list.forEach((n) => {
+      if (!n.read) {
+        n.read = true;
+        changed = true;
+      }
+    });
+    if (changed) saveStore(store);
     res.json({ ok: true });
   });
 
@@ -1606,7 +1908,7 @@ async function startServer() {
 
   app.get('/api/admin/sync', requireAdminAuth, (_req, res) => {
     res.json({
-      users: Object.values(store.users),
+      users: Object.values(store.users).map((u) => sanitizeUser(u)),
       pendingSignups: sortDescByDate(Object.values(store.pendingSignups)),
       pendingTransactions: sortDescByDate(Object.values(store.pendingTransactions)),
       pendingLoans: sortDescByDate(Object.values(store.pendingLoans)),
@@ -1807,6 +2109,7 @@ async function startServer() {
         language: 'en',
         balanceMasked: false,
         voiceEnabled: true,
+        soundAlerts: true,
         emailAlerts: true,
         pushAlerts: true,
       },
@@ -1859,7 +2162,7 @@ async function startServer() {
     );
     saveStore(store);
 
-    res.status(201).json({ uid, user, message: `${user.name} created and synced cleanly.` });
+    res.status(201).json({ uid, user: sanitizeUser(user), message: `${user.name} created and synced cleanly.` });
   });
 
   app.patch('/api/admin/users/:uid', requireAdminAuth, (req, res) => {
@@ -1882,6 +2185,7 @@ async function startServer() {
       tier,
       status,
       role,
+      kycStatus,
       accountBalances,
       newAccountToAdd,
       adjustmentNote,
@@ -1968,6 +2272,7 @@ async function startServer() {
     }
 
     const oldName = current.name;
+    const oldStatus = current.status;
     current.name = trimmedName;
     current.email = normEmail;
     if (typeof phone === 'string') current.phone = phone.trim().slice(0, 40);
@@ -1976,6 +2281,7 @@ async function startServer() {
     if (['Personal', 'Premium', 'Private'].includes(tier)) current.tier = tier;
     if (['active', 'frozen', 'closed'].includes(status)) current.status = status;
     if (['customer', 'support', 'admin'].includes(role)) current.role = role;
+    if (['pending', 'approved', 'rejected'].includes(kycStatus)) current.kycStatus = kycStatus;
     current.updatedAt = now;
 
     if (trimmedName !== oldName) {
@@ -1985,8 +2291,33 @@ async function startServer() {
       });
     }
 
+    let passwordUpdated = false;
     if (typeof newPassword === 'string' && newPassword.trim().length >= 6) {
       setPasswordForUid(store, current.uid, newPassword.trim());
+      passwordUpdated = true;
+      addNotification(current.uid, {
+        type: 'security',
+        title: 'Account Password Reset',
+        body: 'An executive administrator updated your sign-in password.',
+        link: '/dashboard/settings',
+      });
+    }
+
+    if (deltaTotal !== 0) {
+      addNotification(current.uid, {
+        type: 'transaction',
+        title: deltaTotal > 0 ? 'Account Credited' : 'Account Balance Updated',
+        body: `Your USD portfolio balance was adjusted by ${deltaTotal > 0 ? '+' : '-'}$${Math.abs(deltaTotal).toLocaleString('en-US', { minimumFractionDigits: 2 })}.`,
+        link: '/dashboard/accounts',
+      });
+    }
+    if (current.status !== oldStatus) {
+      addNotification(current.uid, {
+        type: 'security',
+        title: `Account Status: ${current.status.toUpperCase()}`,
+        body: `Your account status has been changed to ${current.status}.`,
+        link: '/dashboard/settings',
+      });
     }
 
     addAuditLog(
@@ -1994,10 +2325,45 @@ async function startServer() {
       adminSession.email,
       'edit_user',
       current.uid,
-      `Updated ${trimmedName} (status: ${current.status}, role: ${current.role}${deltaTotal !== 0 ? `, delta: $${deltaTotal.toFixed(2)}` : ''})`
+      `Updated ${trimmedName} (status: ${current.status}, role: ${current.role}${deltaTotal !== 0 ? `, delta: $${deltaTotal.toFixed(2)}` : ''}${passwordUpdated ? ', password reset' : ''})`
     );
     saveStore(store);
-    res.json({ ok: true, user: current, message: `${trimmedName} saved and synced.` });
+    res.json({ ok: true, user: sanitizeUser(current), message: `${trimmedName} saved and synced.` });
+  });
+
+  app.post('/api/admin/users/:uid/password', requireAdminAuth, (req, res) => {
+    const { adminSession } = req as Request & { adminSession: AdminSessionRecord };
+    const current = store.users[req.params.uid];
+    if (!current) {
+      res.status(404).json({ error: 'Client record not found.' });
+      return;
+    }
+    const { newPassword } = req.body ?? {};
+    if (typeof newPassword !== 'string' || newPassword.trim().length < 6) {
+      res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+      return;
+    }
+    setPasswordForUid(store, current.uid, newPassword.trim());
+    current.updatedAt = new Date().toISOString();
+    addNotification(current.uid, {
+      type: 'security',
+      title: 'Sign-In Password Updated',
+      body: 'Your account sign-in password was securely reset by the Executive Desk.',
+      link: '/dashboard/settings',
+    });
+    addAuditLog(
+      adminSession.uid,
+      adminSession.email,
+      'reset_user_password',
+      current.uid,
+      `Reset credential password for ${current.name} (${current.email})`
+    );
+    saveStore(store);
+    res.json({
+      ok: true,
+      user: sanitizeUser(current),
+      message: `Password updated securely for ${current.name}.`,
+    });
   });
 
   app.patch('/api/admin/users/:uid/close', requireAdminAuth, (req, res) => {
@@ -2485,6 +2851,12 @@ async function startServer() {
       approvedAt: now,
     };
     store.transactions[txId] = txRec;
+    addNotification(user.uid, {
+      type: 'transaction',
+      title: txRec.status === 'completed' ? 'New Ledger Transaction' : `Transaction ${txRec.status.toUpperCase()}`,
+      body: `${txRec.recipientName} · $${numAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${txRec.status}).`,
+      link: '/dashboard/transactions',
+    });
     addAuditLog(adminSession.uid, adminSession.email, 'create_transaction', txId, `Created ${txRec.status} ${txRec.type} ($${numAmount.toFixed(2)})`);
     saveStore(store);
     res.status(201).json({ id: txId, transaction: txRec });
@@ -2534,6 +2906,12 @@ async function startServer() {
     existing.approvedBy = adminSession.email;
     existing.approvedAt = new Date().toISOString();
 
+    addNotification(existing.userId, {
+      type: 'transaction',
+      title: 'Transaction Record Updated',
+      body: `${existing.recipientName} ($${existing.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}) is now ${existing.status}.`,
+      link: '/dashboard/transactions',
+    });
     addAuditLog(adminSession.uid, adminSession.email, 'update_transaction', existing.id, `Updated transaction ${existing.id}`);
     saveStore(store);
     res.json({ ok: true, transaction: existing });
@@ -2719,6 +3097,56 @@ async function startServer() {
     res.json({ ok: true, settings: store.platformSettings, message: 'Platform settings updated across all portals.' });
   });
 
+  app.get('/api/admin/database/export', requireAdminAuth, (req, res) => {
+    const { adminSession } = req as Request & { adminSession: AdminSessionRecord };
+    const exportedAt = new Date().toISOString();
+    const counts = {
+      users: Object.keys(store.users).length,
+      pendingSignups: Object.keys(store.pendingSignups).length,
+      transactions: Object.keys(store.transactions).length,
+      pendingTransactions: Object.keys(store.pendingTransactions).length,
+      loans: Object.keys(store.loans).length,
+      pendingLoans: Object.keys(store.pendingLoans).length,
+      cards: Object.keys(store.cards).length,
+      scheduledPayments: Object.keys(store.scheduledPayments).length,
+      chats: Object.keys(store.chats).length,
+      auditLogs: store.auditLogs.length,
+      contactRequests: store.contactRequests.length,
+    };
+
+    addAuditLog(
+      adminSession.uid,
+      adminSession.email,
+      'export_database_snapshot',
+      'system_store',
+      `Exported full sanitized database snapshot (${counts.users} users, ${counts.transactions} ledger entries, ${counts.loans} loans)`
+    );
+    saveStore(store);
+
+    res.json({
+      exportedAt,
+      exportedBy: adminSession.email,
+      institution: store.platformSettings.bankName,
+      counts,
+      data: {
+        users: Object.values(store.users).map((u) => sanitizeUser(u)),
+        pendingSignups: sortDescByDate(Object.values(store.pendingSignups)),
+        transactions: sortDescByDate(Object.values(store.transactions)),
+        pendingTransactions: sortDescByDate(Object.values(store.pendingTransactions)),
+        loans: sortDescByDate(Object.values(store.loans)),
+        pendingLoans: sortDescByDate(Object.values(store.pendingLoans)),
+        cards: sortDescByDate(Object.values(store.cards)),
+        scheduledPayments: Object.values(store.scheduledPayments),
+        notifications: store.notifications,
+        chats: sortDescByDate(Object.values(store.chats)),
+        chatMessages: store.chatMessages,
+        auditLogs: store.auditLogs,
+        contactRequests: store.contactRequests,
+        platformSettings: store.platformSettings,
+      },
+    });
+  });
+
   app.post('/api/admin/audit', requireAdminAuth, (req, res) => {
     const { adminSession } = req as Request & { adminSession: AdminSessionRecord };
     const { action, target, summary } = req.body ?? {};
@@ -2733,19 +3161,77 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err instanceof SyntaxError && 'status' in err) {
+      res.status(400).json({ error: 'Malformed JSON payload.' });
+      return;
+    }
+    next(err);
+  });
+
   const isProduction = process.env.NODE_ENV === 'production';
   if (!isProduction) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        watch: null,
+      },
       appType: 'spa',
+      plugins: [
+        {
+          name: 'hct-disable-hmr-ws-client',
+          enforce: 'post',
+          transform(code, id) {
+            if (id.includes('vite/dist/client/client.mjs')) {
+              return {
+                code: code
+                  .replace(
+                    'transport.connect(createHMRHandler(handleMessage));',
+                    '/* HMR WebSocket disabled in preview runtime */'
+                  )
+                  .replace(
+                    'else throw new SendBeforeConnectError("send was called before connect");',
+                    'else return;'
+                  )
+                  .replace(
+                    'else throw new SendBeforeConnectError("invoke was called before connect");',
+                    'else return void 0;'
+                  ),
+                map: null,
+              };
+            }
+          },
+        },
+      ],
     });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders(res, filePath) {
+          if (
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('manifest.webmanifest')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build output not found.');

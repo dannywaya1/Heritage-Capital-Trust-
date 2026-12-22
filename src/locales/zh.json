@@ -38,7 +38,7 @@
   },
   "voice": {
     "welcome": "欢迎来到 Heritage Capital Trust，{{name}}。您的账户已激活。",
-    "welcomeBack": "欢迎回来，{{name}}。您的美元总余额为 {{balance}}。",
+    "welcomeBack": "欢迎回到 Heritage Capital Trust，{{name}}。您的账户会话已激活。",
     "transferCompleted": "向 {{recipient}} 转账 {{amount}} 已完成。",
     "transferDeclined": "您的交易已被拒绝，请核实详情或联系专属客服。",
     "loanApproved": "您的 {{amount}} 贷款已获批并入账。",

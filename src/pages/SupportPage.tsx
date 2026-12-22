@@ -65,7 +65,7 @@ export function SupportPage() {
     <PublicLayout>
       <section className="relative bg-[#06152D] text-white overflow-hidden">
         <img
-          src="/src/assets/images/global_client_desk_1797549191374.jpg"
+          src="/src/assets/images/enterprise_wealth_pavilion_1797748453810.jpg"
           alt="Heritage Capital Trust Global Private Client Desk Boardroom"
           referrerPolicy="no-referrer"
           loading="eager"

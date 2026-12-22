@@ -1,0 +1,46 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdminEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        (
+          request.auth.token.email == 'de264917@gmail.com' ||
+          request.auth.token.email == 'keanu111400@gmail.com'
+        );
+    }
+
+    // Client Portraits: strictly owner-writable JPEG/PNG/WebP <= 2 MB
+    match /avatars/{uid}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdminEmail());
+      allow create, update: if isSignedIn() &&
+        request.auth.uid == uid &&
+        fileName.size() <= 128 &&
+        request.resource.size <= 2 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdminEmail());
+    }
+
+    // KYC Verification Documents: strictly owner-writable PDF/Images <= 5 MB, readable by owner or admin
+    match /kyc_docs/{uid}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdminEmail());
+      allow create: if isSignedIn() &&
+        request.auth.uid == uid &&
+        fileName.size() <= 128 &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType.matches('image/(jpeg|png|webp)')
+        );
+      allow delete: if isAdminEmail();
+    }
+  }
+}

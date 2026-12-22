@@ -63,7 +63,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'username', 'name', 'email', 'phone', 'dob', 'address', 'employment',
           'tier', 'role', 'kycStatus', 'preferredLanguage', 'accounts',
-          'preferences', 'totpEnabled', 'status', 'createdAt', 'updatedAt', 'lastLogin'
+          'preferences', 'totpEnabled', 'status', 'avatarUrl', 'createdAt', 'updatedAt', 'lastLogin'
         ]) &&
         isValidId(data.uid) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
@@ -82,7 +82,8 @@ service cloud.firestore {
         (!('employment' in data) || (data.employment is string && data.employment.size() <= 160)) &&
         (!('tier' in data) || data.tier in ['Personal', 'Premium', 'Private']) &&
         (!('totpEnabled' in data) || data.totpEnabled is bool) &&
-        (!('preferences' in data) || data.preferences is map);
+        (!('preferences' in data) || data.preferences is map) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1024));
     }
 
     function isValidRegistry(data) {
@@ -357,7 +358,7 @@ service cloud.firestore {
             incoming().accounts == existing().accounts &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'username', 'name', 'phone', 'address', 'employment', 'preferredLanguage',
-              'preferences', 'totpEnabled', 'updatedAt', 'lastLogin'
+              'preferences', 'totpEnabled', 'avatarUrl', 'updatedAt', 'lastLogin'
             ])
           )
         );

@@ -16,7 +16,7 @@ export function PlansPage() {
     <PublicLayout>
       <section className="relative bg-[#06152D] text-white overflow-hidden">
         <img
-          src="/src/assets/images/private_wealth_lounge_1797549190464.jpg"
+          src="/src/assets/images/wealth_advisory_suite_1797527857540.jpg"
           alt="Heritage Capital Trust Private Wealth Client Suite"
           referrerPolicy="no-referrer"
           loading="eager"

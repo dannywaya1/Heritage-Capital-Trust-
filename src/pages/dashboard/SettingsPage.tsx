@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import { Bell, CheckCircle2, Eye, EyeOff, KeyRound, Shield, UserCheck } from 'lucide-react';
+import { Bell, Camera, CheckCircle2, Eye, EyeOff, KeyRound, Shield, Trash2, UserCheck, Volume2 } from 'lucide-react';
 import { auth } from '@/services/firebase/config';
+import { uploadClientAvatar } from '@/services/firebase/storageService';
 import {
   openOrGetSupportChat,
   sendSupportMessage,
   updateCustomerProfileSettings,
 } from '@/services/firebase/bankingService';
-import { apiRequest, formatAuthErrorMessage } from '@/services/api/portalApi';
+import { apiRequest, formatAuthErrorMessage, refreshBackendPortalSync } from '@/services/api/portalApi';
 import { LanguageSelector } from '@/components/LanguageSelector';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
+import {
+  isSoundAlertsEnabled,
+  playNotificationTone,
+  setLocalSoundAlertsPreference,
+} from '@/utils/voice';
+import type { UserProfile } from '@/types/banking';
 
 export function SettingsPage() {
   const firebaseUser = useAuthStore((s) => s.firebaseUser);
@@ -25,6 +32,9 @@ export function SettingsPage() {
   const [address, setAddress] = useState(userProfile?.address || '');
   const [employment, setEmployment] = useState(userProfile?.employment || '');
   const [voiceEnabled, setVoiceEnabled] = useState(userProfile?.preferences?.voiceEnabled ?? true);
+  const [soundAlerts, setSoundAlerts] = useState(
+    userProfile?.preferences?.soundAlerts ?? isSoundAlertsEnabled()
+  );
   const [emailAlerts, setEmailAlerts] = useState(userProfile?.preferences?.emailAlerts ?? true);
   const [totpEnabled, setTotpEnabled] = useState(userProfile?.totpEnabled ?? false);
   const [closureReason, setClosureReason] = useState('');
@@ -37,6 +47,7 @@ export function SettingsPage() {
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdError, setPwdError] = useState('');
   const [pwdSuccess, setPwdSuccess] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -46,6 +57,7 @@ export function SettingsPage() {
     setAddress(userProfile.address || '');
     setEmployment(userProfile.employment || '');
     setVoiceEnabled(userProfile.preferences?.voiceEnabled ?? true);
+    setSoundAlerts(userProfile.preferences?.soundAlerts ?? isSoundAlertsEnabled());
     setEmailAlerts(userProfile.preferences?.emailAlerts ?? true);
     setTotpEnabled(userProfile.totpEnabled ?? false);
   }, [userProfile]);
@@ -64,13 +76,16 @@ export function SettingsPage() {
         employment,
         totpEnabled,
         preferences: {
+          ...userProfile.preferences,
           language: userProfile.preferredLanguage,
           balanceMasked: userProfile.preferences?.balanceMasked ?? false,
           voiceEnabled,
+          soundAlerts,
           emailAlerts,
           pushAlerts: true,
         },
       });
+      setLocalSoundAlertsPreference(soundAlerts);
       addToast({ title: 'Profile & Security Updated', variant: 'success' });
     } catch (err) {
       addToast({ title: 'Update Failed', description: err instanceof Error ? err.message : 'Error.', variant: 'error' });
@@ -161,11 +176,117 @@ export function SettingsPage() {
     }
   };
 
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAvatarBusy(true);
+    try {
+      const uploaded = await uploadClientAvatar(userProfile.uid, file);
+      if (sessionToken) {
+        const res = await apiRequest<{ userProfile?: UserProfile; message?: string }>('/api/portal/avatar', {
+          method: 'POST',
+          body: { avatarUrl: uploaded.url },
+        });
+        if (res.userProfile) {
+          useAuthStore.getState().setUserProfile(res.userProfile);
+        }
+        await refreshBackendPortalSync().catch(() => {});
+      }
+      if (firebaseUser && uploaded.url.length <= 1024) {
+        await updateCustomerProfileSettings(userProfile.uid, { avatarUrl: uploaded.url }).catch(() => {});
+      }
+      addToast({
+        title: 'Client Portrait Updated',
+        description:
+          uploaded.provider === 'firebase_storage'
+            ? 'Portrait encrypted and stored in Cloud Storage.'
+            : 'Portrait compressed and synchronized across your portal.',
+        variant: 'success',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Upload Failed',
+        description: err instanceof Error ? err.message : 'Unable to upload portrait.',
+        variant: 'error',
+      });
+    } finally {
+      setAvatarBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    try {
+      if (sessionToken) {
+        const res = await apiRequest<{ userProfile?: UserProfile }>('/api/portal/avatar', {
+          method: 'POST',
+          body: { avatarUrl: '' },
+        });
+        if (res.userProfile) {
+          useAuthStore.getState().setUserProfile(res.userProfile);
+        }
+      }
+      if (firebaseUser) {
+        await updateCustomerProfileSettings(userProfile.uid, { avatarUrl: '' }).catch(() => {});
+      }
+      addToast({ title: 'Portrait Removed', variant: 'info' });
+    } catch {
+      addToast({ title: 'Unable to remove portrait', variant: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
         <h1 className="font-serif text-3xl font-semibold text-slate-900">Profile &amp; Security Settings</h1>
         <p className="text-xs text-slate-500 mt-1">Manage identity details, two-factor authentication, voice preferences, and language.</p>
+      </div>
+
+      {/* Executive Client Portrait Uploader (Firebase Storage + Vault Fallback) */}
+      <div className="hct-liquid-glass rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          {userProfile.avatarUrl ? (
+            <img
+              src={userProfile.avatarUrl}
+              alt={userProfile.name}
+              className="w-16 h-16 rounded-2xl object-cover border-2 border-[#D4AF37]/70 shadow-md"
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-2xl bg-[#0A2A5E] text-[#D4AF37] font-serif text-2xl font-bold flex items-center justify-center">
+              {userProfile.name.slice(0, 1).toUpperCase()}
+            </div>
+          )}
+          <div>
+            <p className="text-sm font-semibold text-slate-900">{userProfile.name}</p>
+            <p className="text-xs text-slate-500">Private Client Portrait · JPG, PNG, or WebP up to 2 MB</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0A2A5E] hover:bg-[#1E4B8F] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+            <Camera className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <span>{avatarBusy ? 'Uploading...' : 'Upload Portrait'}</span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={avatarBusy}
+              onChange={(e) => void handleAvatarChange(e)}
+              className="hidden"
+            />
+          </label>
+          {userProfile.avatarUrl && (
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => void handleRemoveAvatar()}
+              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-600 hover:text-rose-700 inline-flex items-center gap-1"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Remove
+            </button>
+          )}
+        </div>
       </div>
 
       <form onSubmit={(e) => void handleSaveProfile(e)} className="hct-liquid-glass rounded-2xl p-6 space-y-5">
@@ -232,6 +353,33 @@ export function SettingsPage() {
               <p className="text-xs text-slate-500">Synchronizes UI text, dates, and voice confirmations.</p>
             </div>
             <LanguageSelector />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+            <div>
+              <p className="text-xs font-semibold text-slate-800">Notification Tone Chimes</p>
+              <p className="text-xs text-slate-500">Play distinct audible chimes for deposits, wires, security updates, and replies.</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => playNotificationTone('success', true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white/80 hover:bg-white text-[11px] font-semibold text-[#0A2A5E] cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-[#D4AF37]" />
+                Test Tone
+              </button>
+              <input
+                type="checkbox"
+                aria-label="Enable notification tone chimes"
+                checked={soundAlerts}
+                onChange={(e) => {
+                  setSoundAlerts(e.target.checked);
+                  setLocalSoundAlertsPreference(e.target.checked);
+                  if (e.target.checked) playNotificationTone('info', true);
+                }}
+                className="w-4 h-4 text-[#0A2A5E]"
+              />
+            </div>
           </div>
           <label className="flex items-center justify-between py-2 cursor-pointer">
             <div>

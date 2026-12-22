@@ -6,6 +6,7 @@ import {
   Bell,
   Command,
   CreditCard,
+  Database,
   FileText,
   Landmark,
   LayoutDashboard,
@@ -14,31 +15,53 @@ import {
   Receipt,
   Settings,
   Shield,
+  Users,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
 import { logoutAllSessions } from '@/services/api/portalApi';
-import { markNotificationRead } from '@/services/firebase/bankingService';
+import { markAllNotificationsRead, markNotificationRead } from '@/services/firebase/bankingService';
 import { BrandMark } from '@/components/BrandMark';
 import { LanguageSelector } from '@/components/LanguageSelector';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useBankingStore } from '@/store/useBankingStore';
 import { useUIStore } from '@/store/useUIStore';
 import { formatDateLocalized } from '@/utils/format';
+import {
+  isSoundAlertsEnabled,
+  playNotificationTone,
+  setLocalSoundAlertsPreference,
+} from '@/utils/voice';
 
 export function DashboardLayout() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const userProfile = useAuthStore((s) => s.userProfile);
   const isAdmin = useAuthStore((s) => s.isAdmin);
+  const isSupport = useAuthStore((s) => s.isSupport);
+  const adminSessionToken = useAuthStore((s) => s.adminSessionToken);
   const notifications = useBankingStore((s) => s.notifications);
   const platformSettings = useBankingStore((s) => s.platformSettings);
   const openModal = useUIStore((s) => s.openModal);
+  const openAdminAuth = useUIStore((s) => s.openAdminAuth);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => isSoundAlertsEnabled());
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const goToExecutive = (path: string) => {
+    setMobileMenuOpen(false);
+    if (adminSessionToken) {
+      navigate(path);
+    } else {
+      openAdminAuth(path);
+    }
+  };
 
   const navItems = [
     { to: '/dashboard', label: t('dashboard.overview'), icon: LayoutDashboard, end: true },
@@ -50,6 +73,13 @@ export function DashboardLayout() {
     { to: '/dashboard/settings', label: t('dashboard.settings'), icon: Settings },
   ];
 
+  const executiveLinks = [
+    { path: '/admin', label: 'Executive Overview', icon: Shield },
+    { path: '/admin?tab=users', label: 'All Users & Accounts', icon: Users },
+    { path: '/admin?tab=ledger', label: 'Global USD Ledger', icon: Receipt },
+    ...(isAdmin ? [{ path: '/admin?tab=settings', label: 'Platform & Database', icon: Database }] : []),
+  ];
+
   const handleLogout = async () => {
     await logoutAllSessions();
     navigate('/');
@@ -58,7 +88,7 @@ export function DashboardLayout() {
   return (
     <div className="min-h-screen hct-ambient-canvas flex">
       {/* Desktop Liquid Glass Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 hct-glass border-r border-white/75 z-30 no-print">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 hct-glass border-r border-white/75 hct-safe-top hct-safe-bottom z-30 no-print">
         <div className="h-16 px-5 flex items-center border-b border-slate-200/70">
           <BrandMark navigateTo="/dashboard" />
         </div>
@@ -85,19 +115,31 @@ export function DashboardLayout() {
             );
           })}
 
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => openModal('adminAuth')}
-              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-[#0A2A5E] hct-liquid-glass hover:bg-white transition-colors mt-4 cursor-pointer"
-            >
-              <Shield className="w-4 h-4 text-[#D4AF37]" />
-              <span>Executive Console</span>
-            </button>
+          {(isAdmin || isSupport) && (
+            <div className="mt-4 pt-3 border-t border-slate-200/70 space-y-1">
+              <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Executive Console
+              </p>
+              {executiveLinks.map((exec) => {
+                const ExecIcon = exec.icon;
+                return (
+                  <button
+                    key={exec.path}
+                    type="button"
+                    onClick={() => goToExecutive(exec.path)}
+                    className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#0A2A5E] hover:bg-white/80 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <ExecIcon className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                    <span className="truncate">{exec.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </nav>
 
         <div className="p-4 border-t border-slate-200/70 space-y-3">
+          <PWAInstallButton variant="sidebar" />
           <button
             type="button"
             onClick={() => openModal('commandPalette')}
@@ -136,7 +178,7 @@ export function DashboardLayout() {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="w-72 max-w-[85vw] h-full hct-liquid-modal p-5 flex flex-col justify-between shadow-2xl overflow-y-auto"
+              className="w-72 max-w-[85vw] h-full hct-liquid-modal p-5 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] flex flex-col justify-between shadow-2xl overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div>
@@ -181,23 +223,32 @@ export function DashboardLayout() {
                     );
                   })}
 
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        openModal('adminAuth');
-                      }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm font-medium text-[#0A2A5E] border border-slate-200 mt-3"
-                    >
-                      <Shield className="w-4 h-4 text-[#D4AF37]" />
-                      <span>Executive Console</span>
-                    </button>
+                  {(isAdmin || isSupport) && (
+                    <div className="mt-3 pt-3 border-t border-slate-200 space-y-1">
+                      <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Executive Control Plane
+                      </p>
+                      {executiveLinks.map((exec) => {
+                        const ExecIcon = exec.icon;
+                        return (
+                          <button
+                            key={exec.path}
+                            type="button"
+                            onClick={() => goToExecutive(exec.path)}
+                            className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[#0A2A5E] border border-slate-200/80 bg-white/70 hover:bg-white"
+                          >
+                            <ExecIcon className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                            <span>{exec.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </nav>
               </div>
 
               <div className="pt-4 border-t border-slate-200 space-y-2">
+                <PWAInstallButton variant="sidebar" />
                 <button
                   type="button"
                   onClick={() => {
@@ -223,7 +274,8 @@ export function DashboardLayout() {
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 h-16 hct-glass border-b border-white/75 px-4 sm:px-8 flex items-center justify-between gap-3 sm:gap-4 no-print">
+        <header className="sticky top-0 z-20 hct-safe-top hct-glass border-b border-white/75 no-print">
+          <div className="h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -262,9 +314,39 @@ export function DashboardLayout() {
 
               {notifOpen && (
                 <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] hct-liquid-modal rounded-2xl overflow-hidden z-40">
-                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-900">Notifications</span>
-                    <span className="text-[11px] text-slate-500">{unreadCount} unread</span>
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-semibold text-slate-900">Notifications</span>
+                      <span className="ml-2 text-[11px] text-slate-500">{unreadCount} unread</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={soundOn ? 'Mute notification tones' : 'Enable notification tones'}
+                        title={soundOn ? 'Tone alerts on (click to mute)' : 'Tone alerts muted (click to enable)'}
+                        onClick={() => {
+                          const next = !soundOn;
+                          setSoundOn(next);
+                          setLocalSoundAlertsPreference(next);
+                          if (next) playNotificationTone('info', true);
+                        }}
+                        className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+                      >
+                        {soundOn ? <Volume2 className="w-3.5 h-3.5 text-[#0A2A5E]" /> : <VolumeX className="w-3.5 h-3.5 text-slate-400" />}
+                      </button>
+                      {unreadCount > 0 && userProfile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
+                            void markAllNotificationsRead(userProfile.uid, unreadIds);
+                          }}
+                          className="text-[11px] font-semibold text-[#1E4B8F] hover:underline cursor-pointer"
+                        >
+                          Mark read
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                     {notifications.length === 0 ? (
@@ -299,9 +381,17 @@ export function DashboardLayout() {
             </div>
 
             <div className="hidden sm:flex items-center gap-2.5 pl-2 border-l border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-[#0A2A5E] text-[#D4AF37] flex items-center justify-center text-xs font-bold shrink-0">
-                {(userProfile?.name || 'C').slice(0, 1).toUpperCase()}
-              </div>
+              {userProfile?.avatarUrl ? (
+                <img
+                  src={userProfile.avatarUrl}
+                  alt={userProfile.name}
+                  className="w-8 h-8 rounded-full object-cover border border-[#D4AF37]/60 shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-[#0A2A5E] text-[#D4AF37] flex items-center justify-center text-xs font-bold shrink-0">
+                  {(userProfile?.name || 'C').slice(0, 1).toUpperCase()}
+                </div>
+              )}
               <div className="text-xs leading-tight max-w-[180px]">
                 <p className="font-semibold text-slate-900 truncate">
                   {userProfile?.name}
@@ -311,9 +401,10 @@ export function DashboardLayout() {
               </div>
             </div>
           </div>
+          </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-5">
+        <main className="flex-1 px-4 pt-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] sm:px-7 sm:py-7 lg:px-8 lg:pb-10 max-w-7xl w-full mx-auto space-y-6">
           {(platformSettings.maintenanceMode || platformSettings.announcement) && (
             <div
               className={`rounded-xl px-4 py-3 text-xs border flex flex-wrap items-center justify-between gap-2 no-print ${

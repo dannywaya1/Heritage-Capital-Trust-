@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
@@ -8,22 +8,32 @@ import {
   ArrowLeft,
   Check,
   CreditCard,
+  Database,
   Download,
   Edit2,
   Eye,
   EyeOff,
   FileSpreadsheet,
+  KeyRound,
+  Landmark,
+  LayoutDashboard,
   LogOut,
+  Menu,
   MessageSquare,
   Plus,
+  Receipt,
   RefreshCw,
   Search,
+  Server,
   Settings,
+  ShieldCheck,
   Trash2,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { db } from '@/services/firebase/config';
-import { logoutAllSessions } from '@/services/api/portalApi';
+import { apiRequest, logoutAllSessions } from '@/services/api/portalApi';
 import {
   adminApproveLoan,
   adminApproveSignup,
@@ -43,13 +53,15 @@ import {
   adminRefundTransaction,
   adminRejectSignup,
   adminSeedJoanReevesIfMissing,
+  adminSeedKeanuReevesIfMissing,
+  adminSetUserPassword,
   adminSoftCloseUser,
   adminUpdateCard,
   adminUpdateLoanTerms,
   adminUpdatePlatformSettings,
   adminUpdateTransaction,
 } from '@/services/firebase/adminService';
-import { JOAN_CANONICAL_EMAIL, sendSupportMessage } from '@/services/firebase/bankingService';
+import { JOAN_CANONICAL_EMAIL, KEANU_CANONICAL_EMAIL, sendSupportMessage } from '@/services/firebase/bankingService';
 import { BrandMark } from '@/components/BrandMark';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useAdminStore } from '@/store/useAdminStore';
@@ -60,6 +72,7 @@ import type {
   AccountTier,
   ChatMessage,
   ChatSession,
+  KycStatus,
   LoanRecord,
   PendingLoan,
   PendingSignup,
@@ -85,6 +98,22 @@ type AdminTab =
   | 'audit'
   | 'reports';
 
+type AdminSectionId = 'profile' | 'security' | 'accounts' | 'cards' | 'activity';
+
+const VALID_ADMIN_TABS: AdminTab[] = [
+  'overview',
+  'kyc',
+  'pendingTx',
+  'pendingLoans',
+  'users',
+  'ledger',
+  'loans',
+  'support',
+  'settings',
+  'audit',
+  'reports',
+];
+
 const CANNED_REPLIES = [
   'Thank you for verifying your identity. Your Heritage Capital Trust request is being prioritized.',
   'Our Treasury Desk has reviewed your USD wire transfer and cleared it for settlement.',
@@ -93,6 +122,7 @@ const CANNED_REPLIES = [
 
 export function AdminDashboardPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const firebaseUser = useAuthStore((s) => s.firebaseUser);
   const userProfile = useAuthStore((s) => s.userProfile);
   const isAdmin = useAuthStore((s) => s.isAdmin);
@@ -112,8 +142,35 @@ export function AdminDashboardPage() {
 
   const platformSettings = useBankingStore((s) => s.platformSettings);
 
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const tabParam = searchParams.get('tab') as AdminTab | null;
+  const resolvedInitialTab: AdminTab =
+    tabParam && VALID_ADMIN_TABS.includes(tabParam) && (isAdmin || !['settings', 'audit', 'reports'].includes(tabParam))
+      ? tabParam
+      : 'overview';
+
+  const [tab, setTabState] = useState<AdminTab>(resolvedInitialTab);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editModalSection, setEditModalSection] = useState<AdminSectionId>('profile');
+  const [exportingSnapshot, setExportingSnapshot] = useState(false);
+
+  const setTab = (nextTab: AdminTab) => {
+    setTabState(nextTab);
+    setMobileNavOpen(false);
+    setSearchParams(nextTab === 'overview' ? {} : { tab: nextTab }, { replace: true });
+  };
+
+  useEffect(() => {
+    if (tabParam && VALID_ADMIN_TABS.includes(tabParam)) {
+      if (!isAdmin && ['settings', 'audit', 'reports'].includes(tabParam)) {
+        setTabState('overview');
+      } else {
+        setTabState(tabParam);
+      }
+    } else if (!tabParam) {
+      setTabState('overview');
+    }
+  }, [tabParam, isAdmin]);
 
   // Filters
   const [userSearch, setUserSearch] = useState('');
@@ -161,8 +218,11 @@ export function AdminDashboardPage() {
   const [editTier, setEditTier] = useState<AccountTier>('Private');
   const [editStatus, setEditStatus] = useState<UserStatus>('active');
   const [editRole, setEditRole] = useState<UserRole>('customer');
+  const [editKycStatus, setEditKycStatus] = useState<KycStatus>('approved');
   const [editNewPassword, setEditNewPassword] = useState('');
   const [showEditPassword, setShowEditPassword] = useState(false);
+  const [pwdResetBusy, setPwdResetBusy] = useState(false);
+  const [pwdResetFeedback, setPwdResetFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [editAccountBalances, setEditAccountBalances] = useState<Record<string, string>>({});
   const [addAcctEnabled, setAddAcctEnabled] = useState(false);
   const [addAcctType, setAddAcctType] = useState<'Checking' | 'Savings' | 'Treasury'>('Treasury');
@@ -223,6 +283,38 @@ export function AdminDashboardPage() {
   useEffect(() => {
     setSettingsForm(platformSettings);
   }, [platformSettings]);
+
+  const handleExportDatabaseSnapshot = async () => {
+    setExportingSnapshot(true);
+    try {
+      const payload = await apiRequest<Record<string, unknown>>('/api/admin/database/export', {
+        method: 'GET',
+        includeAdminToken: true,
+      });
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `heritage-capital-db-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      addToast({
+        title: 'Database Snapshot Exported',
+        description: 'Sanitized JSON snapshot downloaded and logged to the Executive Audit Trail.',
+        variant: 'success',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to export database snapshot.',
+        variant: 'error',
+      });
+    } finally {
+      setExportingSnapshot(false);
+    }
+  };
 
   // Listen to active selected chat messages in Firestore (and merge with backend sync cache)
   useEffect(() => {
@@ -287,8 +379,10 @@ export function AdminDashboardPage() {
     ];
   }, [allTransactions, pendingTransactions, allLoans]);
 
-  const openUserEditor = (u: UserProfile) => {
+  const openUserEditor = (u: UserProfile, initialSection: AdminSectionId = 'profile') => {
+    setMobileNavOpen(false);
     setEditUserTarget(u);
+    setEditModalSection(initialSection);
     setEditUsername(u.username || '');
     setEditName(u.name);
     setEditEmail(u.email);
@@ -298,8 +392,10 @@ export function AdminDashboardPage() {
     setEditTier(u.tier || 'Private');
     setEditStatus(u.status);
     setEditRole(u.role);
+    setEditKycStatus(u.kycStatus || 'approved');
     setEditNewPassword('');
     setShowEditPassword(false);
+    setPwdResetFeedback(null);
     const balMap: Record<string, string> = {};
     (u.accounts || []).forEach((a) => {
       balMap[a.accountId] = String(a.balance);
@@ -373,6 +469,7 @@ export function AdminDashboardPage() {
         tier: editTier,
         status: editStatus,
         role: editRole,
+        kycStatus: editKycStatus,
         ...(editNewPassword.trim() ? { newPassword: editNewPassword.trim() } : {}),
         accountBalances: parsedBalances,
         ...(addAcctEnabled
@@ -397,6 +494,40 @@ export function AdminDashboardPage() {
       addToast({ title: 'Update Failed', description: err instanceof Error ? err.message : 'Error.', variant: 'error' });
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleInstantPasswordReset = async () => {
+    if (!editUserTarget) return;
+    const candidate = editNewPassword.trim();
+    if (candidate.length < 6) {
+      setPwdResetFeedback({ ok: false, text: 'Enter at least 6 characters for the new password.' });
+      return;
+    }
+    setPwdResetBusy(true);
+    setPwdResetFeedback(null);
+    try {
+      const res = await adminSetUserPassword(editUserTarget.uid, candidate);
+      const updatedUser = res.user;
+      if (updatedUser) {
+        setEditUserTarget(updatedUser);
+      }
+      setEditNewPassword('');
+      setPwdResetFeedback({
+        ok: true,
+        text: res.message || `Password securely updated for ${editUserTarget.name}.`,
+      });
+      addToast({
+        title: 'Password Updated',
+        description: `${editUserTarget.name} can now sign in with the new password.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update password.';
+      setPwdResetFeedback({ ok: false, text: msg });
+      addToast({ title: 'Password Reset Failed', description: msg, variant: 'error' });
+    } finally {
+      setPwdResetBusy(false);
     }
   };
 
@@ -554,39 +685,131 @@ export function AdminDashboardPage() {
     }
   };
 
-  const navTabs: Array<{ id: AdminTab; label: string; count?: number }> = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'kyc', label: 'Pending KYC', count: pendingSignups.filter((s) => s.status === 'pending').length },
-    { id: 'pendingTx', label: 'Pending Transfers', count: pendingTransactions.length },
-    { id: 'pendingLoans', label: 'Pending Loans', count: pendingLoans.filter((l) => l.status === 'pending').length },
-    { id: 'users', label: 'User Management' },
-    { id: 'ledger', label: 'Global Ledger' },
-    { id: 'loans', label: 'Loan Servicing' },
-    { id: 'support', label: 'Support Console', count: openChatsCount },
+  const navGroups: Array<{
+    heading: string;
+    items: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard; count?: number }>;
+  }> = [
+    {
+      heading: 'Command & Clients',
+      items: [
+        { id: 'overview', label: 'Executive Overview', icon: LayoutDashboard },
+        { id: 'users', label: 'All Users & Accounts', icon: Users, count: users.length },
+        { id: 'ledger', label: 'Global USD Ledger', icon: Receipt },
+      ],
+    },
+    {
+      heading: 'Approvals & Servicing',
+      items: [
+        {
+          id: 'kyc',
+          label: 'Pending KYC',
+          icon: ShieldCheck,
+          count: pendingSignups.filter((s) => s.status === 'pending').length,
+        },
+        {
+          id: 'pendingTx',
+          label: 'Pending Transfers',
+          icon: Wallet,
+          count: pendingTransactions.length,
+        },
+        {
+          id: 'pendingLoans',
+          label: 'Pending Loans',
+          icon: Landmark,
+          count: pendingLoans.filter((l) => l.status === 'pending').length,
+        },
+        { id: 'loans', label: 'Loan Servicing', icon: Landmark },
+        { id: 'support', label: 'Support Console', icon: MessageSquare, count: openChatsCount },
+      ],
+    },
     ...(isAdmin
       ? [
-          { id: 'settings' as AdminTab, label: 'Platform Settings' },
-          { id: 'audit' as AdminTab, label: 'Audit Logs' },
-          { id: 'reports' as AdminTab, label: 'Reports' },
+          {
+            heading: 'Platform & Governance',
+            items: [
+              { id: 'settings' as AdminTab, label: 'Platform & Settings', icon: Settings },
+              { id: 'audit' as AdminTab, label: 'Audit Logs', icon: Activity },
+              { id: 'reports' as AdminTab, label: 'Reports & Exports', icon: FileSpreadsheet },
+            ],
+          },
         ]
       : []),
   ];
 
+  const allNavItems = navGroups.flatMap((g) => g.items);
+  const currentTabMeta = allNavItems.find((i) => i.id === tab) || allNavItems[0];
+  const nextApprovalTab: AdminTab =
+    pendingTransactions.length > 0
+      ? 'pendingTx'
+      : pendingSignups.some((s) => s.status === 'pending')
+      ? 'kyc'
+      : 'pendingLoans';
+
+  const handleToggleMaintenanceQuick = async () => {
+    setBusyId('quick_maintenance');
+    try {
+      const next = { ...platformSettings, maintenanceMode: !platformSettings.maintenanceMode };
+      await adminUpdatePlatformSettings(next, actor);
+      addToast({
+        title: next.maintenanceMode ? 'Maintenance Mode Enabled' : 'Normal Banking Active',
+        description: next.maintenanceMode
+          ? 'Public & customer portals now show maintenance notice.'
+          : 'All client portals restored to live operation.',
+        variant: 'info',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Toggle Failed',
+        description: err instanceof Error ? err.message : 'Unable to update maintenance mode.',
+        variant: 'error',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       {/* Executive Header */}
-      <header className="bg-[#06152D] text-white border-b border-white/10 px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-4 sticky top-0 z-30">
-        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+      <header className="bg-[#06152D] text-white border-b border-white/10 hct-safe-top px-3 sm:px-6 min-h-16 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0 py-2">
+          <button
+            type="button"
+            aria-label="Open executive navigation menu"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen(true)}
+            className="lg:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-white shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
           <BrandMark tone="light" navigateTo="/admin" />
           <span className="hidden md:inline-block text-xs text-[#D4AF37] border-l border-white/15 pl-4 whitespace-nowrap">
             Executive Control Plane
           </span>
         </div>
-        <div className="flex items-center gap-2 sm:gap-4 text-xs shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setTab('users')}
+            className="hidden sm:inline-flex items-center gap-1.5 text-slate-200 hover:text-white min-h-[40px] px-3 rounded-lg bg-white/10 hover:bg-white/15 transition-colors whitespace-nowrap font-semibold"
+          >
+            <Users className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <span>All Users ({users.length})</span>
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className="hidden sm:inline-flex items-center gap-1.5 text-slate-200 hover:text-white min-h-[40px] px-3 rounded-lg bg-white/10 hover:bg-white/15 transition-colors whitespace-nowrap font-semibold"
+            >
+              <Settings className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>Platform</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => navigate('/dashboard')}
-            className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white min-h-[40px] px-2 rounded-lg hover:bg-white/10 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white min-h-[44px] px-2.5 rounded-lg hover:bg-white/10 transition-colors whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Client View</span>
@@ -594,7 +817,7 @@ export function AdminDashboardPage() {
           <button
             type="button"
             onClick={() => void logoutAllSessions().then(() => navigate('/'))}
-            className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white min-h-[40px] px-2 rounded-lg hover:bg-white/10 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white min-h-[44px] px-2.5 rounded-lg hover:bg-white/10 transition-colors whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sign Out</span>
@@ -602,37 +825,224 @@ export function AdminDashboardPage() {
         </div>
       </header>
 
-      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
-        {/* Responsive Sidebar / Mobile Tab Strip */}
-        <aside className="lg:col-span-3">
+      {/* Mobile Compact Section Context Bar */}
+      <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Active Workspace</p>
+          <p className="text-sm font-serif font-semibold text-[#0A2A5E] truncate">{currentTabMeta?.label}</p>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTab('users')}
+            className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold ${
+              tab === 'users' ? 'bg-[#0A2A5E] text-white' : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            Users ({users.length})
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold ${
+                tab === 'settings' ? 'bg-[#0A2A5E] text-white' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              Platform
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Slide-Over Executive Navigation + All-Users Quick Switcher */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-slate-950/60 backdrop-blur-sm flex"
+          onClick={() => setMobileNavOpen(false)}
+        >
+          <aside
+            aria-label="Mobile Executive Navigation"
+            onClick={(e) => e.stopPropagation()}
+            className="w-80 max-w-[88vw] h-full bg-white flex flex-col justify-between shadow-2xl overflow-y-auto pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] px-4"
+          >
+            <div className="space-y-5">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div>
+                  <p className="font-serif text-lg font-semibold text-[#0A2A5E]">Executive Navigation</p>
+                  <p className="text-[11px] text-slate-500">All users, balances &amp; platform tools</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close executive menu"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {navGroups.map((group) => (
+                <div key={group.heading} className="space-y-1">
+                  <p className="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    {group.heading}
+                  </p>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setTab(item.id)}
+                        className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                          tab === item.id ? 'bg-[#0A2A5E] text-white' : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2.5 truncate">
+                          <Icon className={`w-4 h-4 shrink-0 ${tab === item.id ? 'text-[#D4AF37]' : 'text-slate-500'}`} />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {typeof item.count === 'number' && item.count > 0 && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0 ${
+                              tab === item.id ? 'bg-[#D4AF37] text-[#06152D]' : 'bg-slate-200 text-slate-800'
+                            }`}
+                          >
+                            {item.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+
+              {/* Instant All-Users Jump List in Mobile Drawer */}
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="flex items-center justify-between px-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Direct Client Jump ({users.length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      setTab('users');
+                      setCreateUserOpen(true);
+                    }}
+                    className="text-[11px] font-semibold text-[#0A2A5E] hover:underline"
+                  >
+                    + New Client
+                  </button>
+                </div>
+                <div className="space-y-1 max-h-56 overflow-y-auto">
+                  {users.map((u) => {
+                    const total = (u.accounts || []).reduce((s, a) => s + a.balance, 0);
+                    return (
+                      <button
+                        key={u.uid}
+                        type="button"
+                        onClick={() => openUserEditor(u, 'profile')}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 flex items-center justify-between gap-2 text-left"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 truncate">{u.name}</p>
+                          <p className="text-[10px] text-slate-500 truncate">{u.email}</p>
+                        </div>
+                        <span className="font-mono tabular-nums text-[11px] font-semibold text-[#0A2A5E] shrink-0">
+                          {formatCompactUSD(total)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
+        {/* Desktop Grouped Sidebar + Direct Client Roster */}
+        <aside className="hidden lg:block lg:col-span-3 space-y-4">
           <nav
             aria-label="Executive Console Sections"
-            className="bg-white border border-slate-200 rounded-2xl p-2 flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible"
+            className="bg-white border border-slate-200 rounded-2xl p-3 space-y-4"
           >
-            {navTabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`shrink-0 lg:w-full min-h-[40px] flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  tab === item.id
-                    ? 'bg-[#0A2A5E] text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <span>{item.label}</span>
-                {typeof item.count === 'number' && item.count > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
-                      tab === item.id ? 'bg-[#D4AF37] text-[#06152D]' : 'bg-slate-200 text-slate-800'
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                )}
-              </button>
+            {navGroups.map((group) => (
+              <div key={group.heading} className="space-y-1">
+                <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  {group.heading}
+                </p>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTab(item.id)}
+                      className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        tab === item.id ? 'bg-[#0A2A5E] text-white' : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 truncate">
+                        <Icon className={`w-3.5 h-3.5 shrink-0 ${tab === item.id ? 'text-[#D4AF37]' : 'text-slate-500'}`} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {typeof item.count === 'number' && item.count > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0 ${
+                            tab === item.id ? 'bg-[#D4AF37] text-[#06152D]' : 'bg-slate-200 text-slate-800'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             ))}
           </nav>
+
+          {/* Direct All-Clients Sidebar Roster (Zero Search Needed) */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                All Clients ({users.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => setTab('users')}
+                className="text-[11px] font-semibold text-[#0A2A5E] hover:underline"
+              >
+                Full Directory
+              </button>
+            </div>
+            <div className="space-y-1 max-h-72 overflow-y-auto pr-0.5">
+              {users.map((u) => {
+                const total = (u.accounts || []).reduce((s, a) => s + a.balance, 0);
+                return (
+                  <button
+                    key={u.uid}
+                    type="button"
+                    onClick={() => openUserEditor(u, 'profile')}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-100 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 truncate">{u.name}</p>
+                      <p className="text-[10px] text-slate-500 truncate capitalize">
+                        {u.status} · {u.tier || 'Private'}
+                      </p>
+                    </div>
+                    <span className="font-mono tabular-nums text-[11px] font-semibold text-[#0A2A5E] shrink-0">
+                      {formatCompactUSD(total)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </aside>
 
         {/* Workspace */}
@@ -685,13 +1095,27 @@ export function AdminDashboardPage() {
                     Record Entry
                   </button>
                   {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => setTab('settings')}
-                      className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold hover:bg-slate-50 whitespace-nowrap"
-                    >
-                      <Settings className="w-3.5 h-3.5 text-[#0A2A5E]" /> Global Controls
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyId === 'quick_maintenance'}
+                        onClick={() => void handleToggleMaintenanceQuick()}
+                        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                          platformSettings.maintenanceMode
+                            ? 'border-amber-300 bg-amber-50 text-amber-900'
+                            : 'border-slate-300 text-slate-800 hover:bg-slate-50'
+                        }`}
+                      >
+                        {platformSettings.maintenanceMode ? 'Disable Maintenance' : 'Maintenance Mode'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('settings')}
+                        className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold hover:bg-slate-50 whitespace-nowrap"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-[#0A2A5E]" /> Global Controls
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -720,6 +1144,134 @@ export function AdminDashboardPage() {
                   <p className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1">
                     {openChatsCount}
                   </p>
+                </div>
+              </div>
+
+              {/* Instant All-Clients Hub (Zero Search Required) */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-serif text-xl font-semibold text-slate-900">
+                      All Users — Instant Management ({users.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Tap any client to edit credentials, balances, cards, KYC status, or ledger directly.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTab('users')}
+                      className="px-3.5 py-2 min-h-[38px] rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                    >
+                      Open Full Directory
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab('users');
+                        setCreateUserOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F]"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#D4AF37]" /> Add Client
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {users.map((u) => {
+                    const total = (u.accounts || []).reduce((s, a) => s + a.balance, 0);
+                    const uCards = allCards.filter((c) => c.userId === u.uid);
+                    return (
+                      <div
+                        key={u.uid}
+                        className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {u.avatarUrl ? (
+                              <img
+                                src={u.avatarUrl}
+                                alt={u.name}
+                                className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-[#0A2A5E] text-[#D4AF37] font-semibold text-xs flex items-center justify-center shrink-0">
+                                {u.name
+                                  .split(' ')
+                                  .map((p) => p[0])
+                                  .join('')
+                                  .slice(0, 2)
+                                  .toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-semibold text-sm text-slate-900 truncate">
+                                {u.name}
+                                {u.username && (
+                                  <span className="ml-1.5 font-mono text-[11px] font-normal text-[#1E4B8F]">
+                                    @{u.username}
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-slate-500 truncate">{u.email}</p>
+                              <p className="text-[11px] text-slate-600 capitalize mt-0.5">
+                                {u.role} · {u.tier || 'Private'} · {uCards.length} Card{uCards.length === 1 ? '' : 's'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="font-mono tabular-nums font-bold text-sm text-[#0A2A5E]">
+                              {formatUSD(total)}
+                            </p>
+                            <p
+                              className={`capitalize font-semibold mt-0.5 ${
+                                u.status === 'active'
+                                  ? 'text-emerald-700'
+                                  : u.status === 'frozen'
+                                  ? 'text-amber-700'
+                                  : 'text-rose-700'
+                              }`}
+                            >
+                              {u.status}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openUserEditor(u, 'profile')}
+                            className="px-2 py-2 min-h-[38px] rounded-lg bg-[#0A2A5E] text-white font-semibold hover:bg-[#1E4B8F]"
+                          >
+                            Profile
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openUserEditor(u, 'accounts')}
+                            className="px-2 py-2 min-h-[38px] rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold hover:bg-slate-100"
+                          >
+                            Balances
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openUserEditor(u, 'security')}
+                            className="px-2 py-2 min-h-[38px] rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold hover:bg-slate-100"
+                          >
+                            Password
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openUserEditor(u, 'cards')}
+                            className="px-2 py-2 min-h-[38px] rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold hover:bg-slate-100"
+                          >
+                            Cards
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1045,6 +1597,22 @@ export function AdminDashboardPage() {
                       Provision Joan Luiser
                     </button>
                   )}
+                  {!users.some((u) => u.email.toLowerCase() === KEANU_CANONICAL_EMAIL) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const created = await adminSeedKeanuReevesIfMissing(actor, true);
+                        addToast({
+                          title: created ? 'Executive Account Restored' : 'Already Present',
+                          description: created ? 'Keanu Reeves (keanureeves) provisioned with Treasury, Checking, Savings & Card.' : '',
+                          variant: 'success',
+                        });
+                      }}
+                      className="px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      Provision Keanu Reeves
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setCreateUserOpen(true)}
@@ -1053,6 +1621,26 @@ export function AdminDashboardPage() {
                     <Plus className="w-3.5 h-3.5 text-[#D4AF37]" /> Create Client
                   </button>
                 </div>
+              </div>
+
+              {/* Instant 1-Tap All-Clients Switcher Strip */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {users.map((u) => {
+                  const total = (u.accounts || []).reduce((s, a) => s + a.balance, 0);
+                  return (
+                    <button
+                      key={u.uid}
+                      type="button"
+                      onClick={() => openUserEditor(u, 'profile')}
+                      className="shrink-0 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-[#0A2A5E] hover:text-white hover:border-[#0A2A5E] transition-colors flex items-center gap-2 text-xs font-semibold group cursor-pointer"
+                    >
+                      <span>{u.name}</span>
+                      <span className="font-mono tabular-nums text-[11px] text-[#0A2A5E] group-hover:text-[#D4AF37]">
+                        {formatCompactUSD(total)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {(() => {
@@ -1077,19 +1665,37 @@ export function AdminDashboardPage() {
                         return (
                           <div key={u.uid} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3 text-xs">
                             <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <p className="font-semibold text-sm text-slate-900 truncate">
-                                  {u.name}
-                                  {u.username && (
-                                    <span className="ml-1.5 font-mono text-[11px] font-normal text-[#1E4B8F]">
-                                      @{u.username}
-                                    </span>
-                                  )}
-                                </p>
-                                <p className="text-slate-500 truncate">{u.email}</p>
-                                <p className="text-[11px] text-slate-600 capitalize mt-0.5">
-                                  {u.role} · {u.tier || 'Standard'}
-                                </p>
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {u.avatarUrl ? (
+                                  <img
+                                    src={u.avatarUrl}
+                                    alt={u.name}
+                                    className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-9 h-9 rounded-full bg-[#0A2A5E] text-[#D4AF37] font-semibold text-xs flex items-center justify-center shrink-0">
+                                    {u.name
+                                      .split(' ')
+                                      .map((p) => p[0])
+                                      .join('')
+                                      .slice(0, 2)
+                                      .toUpperCase()}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-sm text-slate-900 truncate">
+                                    {u.name}
+                                    {u.username && (
+                                      <span className="ml-1.5 font-mono text-[11px] font-normal text-[#1E4B8F]">
+                                        @{u.username}
+                                      </span>
+                                    )}
+                                  </p>
+                                  <p className="text-slate-500 truncate">{u.email}</p>
+                                  <p className="text-[11px] text-slate-600 capitalize mt-0.5">
+                                    {u.role} · {u.tier || 'Standard'}
+                                  </p>
+                                </div>
                               </div>
                               <div className="text-right shrink-0">
                                 <p className="font-mono tabular-nums font-bold text-sm text-[#0A2A5E]">{formatUSD(total)}</p>
@@ -1114,15 +1720,42 @@ export function AdminDashboardPage() {
                                   {uCards.length} Card{uCards.length > 1 ? 's' : ''} · Limit {formatUSD(maxCredit)}
                                 </div>
                               )}
+                              <div className="text-[10px] font-sans text-slate-500 flex flex-wrap gap-2 pt-0.5">
+                                <span className={u.hasPassword ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                                  {u.hasPassword ? 'Password Configured' : 'No Password Set'}
+                                </span>
+                                {u.kycStatus && <span className="capitalize">KYC: {u.kycStatus}</span>}
+                              </div>
                             </div>
 
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                               <button
                                 type="button"
-                                onClick={() => openUserEditor(u)}
+                                onClick={() => openUserEditor(u, 'profile')}
                                 className="px-3 py-2 min-h-[40px] rounded-lg bg-[#0A2A5E] text-white font-semibold text-center"
                               >
-                                Edit / Cards
+                                Profile
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openUserEditor(u, 'accounts')}
+                                className="px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold text-center"
+                              >
+                                Balances
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openUserEditor(u, 'security')}
+                                className="px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold text-center"
+                              >
+                                Password
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openUserEditor(u, 'cards')}
+                                className="px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold text-center"
+                              >
+                                Cards &amp; Tx
                               </button>
                               {u.status !== 'closed' && (
                                 <button
@@ -1185,15 +1818,35 @@ export function AdminDashboardPage() {
                             return (
                               <tr key={u.uid} className="hover:bg-slate-50/70">
                                 <td className="px-4 py-3">
-                                  <p className="font-semibold text-slate-900">
-                                    {u.name}
-                                    {u.username && (
-                                      <span className="ml-1.5 font-mono text-[11px] font-normal text-[#1E4B8F]">
-                                        @{u.username}
-                                      </span>
+                                  <div className="flex items-center gap-2.5">
+                                    {u.avatarUrl ? (
+                                      <img
+                                        src={u.avatarUrl}
+                                        alt={u.name}
+                                        className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                                      />
+                                    ) : (
+                                      <div className="w-8 h-8 rounded-full bg-[#0A2A5E]/10 text-[#0A2A5E] font-semibold text-[11px] flex items-center justify-center shrink-0">
+                                        {u.name
+                                          .split(' ')
+                                          .map((p) => p[0])
+                                          .join('')
+                                          .slice(0, 2)
+                                          .toUpperCase()}
+                                      </div>
                                     )}
-                                  </p>
-                                  <p className="text-slate-500">{u.email}</p>
+                                    <div>
+                                      <p className="font-semibold text-slate-900">
+                                        {u.name}
+                                        {u.username && (
+                                          <span className="ml-1.5 font-mono text-[11px] font-normal text-[#1E4B8F]">
+                                            @{u.username}
+                                          </span>
+                                        )}
+                                      </p>
+                                      <p className="text-slate-500">{u.email}</p>
+                                    </div>
+                                  </div>
                                 </td>
                                 <td className="px-4 py-3 capitalize">
                                   {u.role} · {u.tier || 'Standard'}
@@ -1205,6 +1858,14 @@ export function AdminDashboardPage() {
                                       {uCards.length} Card{uCards.length > 1 ? 's' : ''} · Limit {formatUSD(maxCredit)}
                                     </div>
                                   )}
+                                  <div className="font-sans text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-2">
+                                    <span className={u.hasPassword ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                                      {u.hasPassword ? 'Password Active' : 'No Password Set'}
+                                    </span>
+                                    {u.passwordUpdatedAt && (
+                                      <span>Reset {formatDateLocalized(u.passwordUpdatedAt)}</span>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="px-4 py-3 capitalize font-semibold">
                                   <span
@@ -1222,13 +1883,34 @@ export function AdminDashboardPage() {
                                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold">
                                   {formatUSD(total)}
                                 </td>
-                                <td className="px-4 py-3 text-right space-x-2.5 whitespace-nowrap">
+                                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                                   <button
                                     type="button"
-                                    onClick={() => openUserEditor(u)}
+                                    onClick={() => openUserEditor(u, 'profile')}
                                     className="text-[#0A2A5E] font-semibold hover:underline"
                                   >
-                                    Edit / Cards
+                                    Manage
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openUserEditor(u, 'accounts')}
+                                    className="text-slate-700 font-semibold hover:underline"
+                                  >
+                                    Balances
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openUserEditor(u, 'security')}
+                                    className="text-slate-700 font-semibold hover:underline"
+                                  >
+                                    Password
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openUserEditor(u, 'cards')}
+                                    className="text-slate-700 font-semibold hover:underline"
+                                  >
+                                    Cards
                                   </button>
                                   {u.status !== 'closed' && (
                                     <button
@@ -1719,123 +2401,204 @@ export function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 9.9 PLATFORM SETTINGS */}
+          {/* 9.9 PLATFORM SETTINGS & DATABASE CONTROL PLANE */}
           {tab === 'settings' && isAdmin && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  await adminUpdatePlatformSettings(settingsForm, actor);
-                  addToast({ title: 'Global Settings Propagated', description: 'Live across all connected clients.', variant: 'success' });
-                } catch (err) {
-                  addToast({
-                    title: 'Settings Update Failed',
-                    description: err instanceof Error ? err.message : 'Unable to update global settings.',
-                    variant: 'error',
-                  });
-                }
-              }}
-              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5"
-            >
-              <div className="flex items-center gap-2">
-                <Settings className="w-5 h-5 text-[#0A2A5E]" />
-                <h2 className="font-serif text-2xl font-semibold text-slate-900">Global Platform Configuration</h2>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                <div className="sm:col-span-2 lg:col-span-1">
-                  <label className="block font-semibold text-slate-700 mb-1">Institution Name</label>
+            <div className="space-y-6">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await adminUpdatePlatformSettings(settingsForm, actor);
+                    addToast({ title: 'Global Settings Propagated', description: 'Live across all connected clients.', variant: 'success' });
+                  } catch (err) {
+                    addToast({
+                      title: 'Settings Update Failed',
+                      description: err instanceof Error ? err.message : 'Unable to update global settings.',
+                      variant: 'error',
+                    });
+                  }
+                }}
+                className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex items-center gap-2">
+                  <Settings className="w-5 h-5 text-[#0A2A5E]" />
+                  <h2 className="font-serif text-2xl font-semibold text-slate-900">Global Platform Configuration</h2>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                  <div className="sm:col-span-2 lg:col-span-1">
+                    <label className="block font-semibold text-slate-700 mb-1">Institution Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={settingsForm.bankName}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, bankName: e.target.value })}
+                      className="w-full px-3 py-2 min-h-[42px] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Wire Fee (USD)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.01"
+                      value={settingsForm.wireFeeUsd}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, wireFeeUsd: Number(e.target.value) })}
+                      className="w-full px-3 py-2 min-h-[42px] border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">ACH Fee (USD)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={settingsForm.achFeeUsd}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, achFeeUsd: Number(e.target.value) })}
+                      className="w-full px-3 py-2 min-h-[42px] border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Daily Transfer Limit (USD)</label>
+                    <input
+                      type="number"
+                      min="100"
+                      value={settingsForm.dailyTransferLimitUsd}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, dailyTransferLimitUsd: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-2 min-h-[42px] border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Fraud Alert Threshold (USD)</label>
+                    <input
+                      type="number"
+                      min="100"
+                      value={settingsForm.fraudAlertThresholdUsd}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, fraudAlertThresholdUsd: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-2 min-h-[42px] border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="text-xs">
+                  <label className="block font-semibold text-slate-700 mb-1">Global Announcement Banner</label>
                   <input
                     type="text"
-                    required
-                    value={settingsForm.bankName}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, bankName: e.target.value })}
-                    className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg"
+                    value={settingsForm.announcement || ''}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, announcement: e.target.value })}
+                    placeholder="Optional live notice displayed across client portals"
+                    className="w-full px-3 py-2 min-h-[42px] border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Wire Fee (USD)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="500"
-                    step="0.01"
-                    value={settingsForm.wireFeeUsd}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, wireFeeUsd: Number(e.target.value) })}
-                    className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono"
+                <div className="text-xs">
+                  <label className="block font-semibold text-slate-700 mb-1">Terms &amp; Custody Disclosure</label>
+                  <textarea
+                    rows={3}
+                    value={settingsForm.termsAndConditions || ''}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, termsAndConditions: e.target.value })}
+                    placeholder="Institutional custody and wire clearing disclosures..."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ACH Fee (USD)</label>
+                <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-800 cursor-pointer min-h-[40px]">
                   <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    value={settingsForm.achFeeUsd}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, achFeeUsd: Number(e.target.value) })}
-                    className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono"
+                    type="checkbox"
+                    checked={settingsForm.maintenanceMode}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, maintenanceMode: e.target.checked })}
                   />
+                  Enable Scheduled Maintenance Mode (broadcasts maintenance notice globally)
+                </label>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 min-h-[44px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F]"
+                >
+                  Save &amp; Propagate Globally
+                </button>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#0A2A5E] text-[#D4AF37] flex items-center justify-center shrink-0">
+                      <Database className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-serif text-xl font-semibold text-slate-900">Backend &amp; Database Management</h3>
+                      <p className="text-xs text-slate-500">
+                        Live store telemetry, synchronization controls, and sanitized JSON ledger backups.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.dispatchEvent(new CustomEvent('hct-admin-sync'));
+                        addToast({
+                          title: 'Synchronization Triggered',
+                          description: 'Backend store and Firestore listeners reconciled.',
+                          variant: 'info',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold hover:bg-slate-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Reconcile Sync
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingSnapshot}
+                      onClick={() => void handleExportDatabaseSnapshot()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F] disabled:opacity-60"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {exportingSnapshot ? 'Exporting JSON...' : 'Export Full Database (JSON)'}
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Daily Transfer Limit (USD)</label>
-                  <input
-                    type="number"
-                    min="100"
-                    value={settingsForm.dailyTransferLimitUsd}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, dailyTransferLimitUsd: Number(e.target.value) })
-                    }
-                    className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono"
-                  />
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Client Profiles</p>
+                    <p className="font-mono text-lg font-bold text-slate-900 mt-1 tabular-nums">{users.length}</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">USD Custody Pool</p>
+                    <p className="font-mono text-lg font-bold text-[#0A2A5E] mt-1 tabular-nums">{formatCompactUSD(totalDeposits)}</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Ledger Entries</p>
+                    <p className="font-mono text-lg font-bold text-slate-900 mt-1 tabular-nums">{allTransactions.length}</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Active Loans</p>
+                    <p className="font-mono text-lg font-bold text-slate-900 mt-1 tabular-nums">{allLoans.length}</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Issued Cards</p>
+                    <p className="font-mono text-lg font-bold text-slate-900 mt-1 tabular-nums">{allCards.length}</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Audit Events</p>
+                    <p className="font-mono text-lg font-bold text-slate-900 mt-1 tabular-nums">{auditLogs.length}</p>
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Fraud Alert Threshold (USD)</label>
-                  <input
-                    type="number"
-                    min="100"
-                    value={settingsForm.fraudAlertThresholdUsd}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, fraudAlertThresholdUsd: Number(e.target.value) })
-                    }
-                    className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono"
-                  />
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-[11px] text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Server className="w-3.5 h-3.5 text-emerald-700" />
+                    Dual-layer persistence active: Express Store + Cloud Firestore
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#0A2A5E]" />
+                    Credentials &amp; session keys excluded from JSON exports
+                  </span>
                 </div>
               </div>
-              <div className="text-xs">
-                <label className="block font-semibold text-slate-700 mb-1">Global Announcement Banner</label>
-                <input
-                  type="text"
-                  value={settingsForm.announcement || ''}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, announcement: e.target.value })}
-                  placeholder="Optional live notice displayed across client portals"
-                  className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div className="text-xs">
-                <label className="block font-semibold text-slate-700 mb-1">Terms &amp; Custody Disclosure</label>
-                <textarea
-                  rows={3}
-                  value={settingsForm.termsAndConditions || ''}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, termsAndConditions: e.target.value })}
-                  placeholder="Institutional custody and wire clearing disclosures..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-              <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settingsForm.maintenanceMode}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, maintenanceMode: e.target.checked })}
-                />
-                Enable Scheduled Maintenance Mode (broadcasts maintenance notice globally)
-              </label>
-              <button
-                type="submit"
-                className="px-5 py-2.5 min-h-[42px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F]"
-              >
-                Save &amp; Propagate Globally
-              </button>
-            </form>
+            </div>
           )}
 
           {/* 9.10 AUDIT LOG */}
@@ -1912,6 +2675,22 @@ export function AdminDashboardPage() {
                     </button>
                   </div>
                 ))}
+                <div className="p-5 rounded-xl border border-slate-200 flex items-center justify-between gap-4 sm:col-span-2 bg-slate-50/70">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Complete Database Snapshot (JSON)</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Download sanitized full system store across clients, accounts, ledger transactions, cards, loans, and settings.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={exportingSnapshot}
+                    onClick={() => void handleExportDatabaseSnapshot()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold shrink-0 disabled:opacity-60"
+                  >
+                    <Download className="w-3.5 h-3.5" /> {exportingSnapshot ? 'Exporting...' : 'Download JSON'}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -2192,308 +2971,591 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Edit User, Multi-Account Balances & Cards CRUD Modal */}
+      {/* Edit User, Security, Multi-Account Balances, Cards & Activity Organized Modal */}
       {editUserTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" onClick={() => setEditUserTarget(null)}>
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-3 sm:p-4" onClick={() => setEditUserTarget(null)}>
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-2xl w-full bg-white rounded-2xl p-5 sm:p-6 space-y-6 text-xs max-h-[90vh] overflow-y-auto"
+            className="max-w-3xl w-full bg-white rounded-2xl p-4 sm:p-6 space-y-5 text-xs max-h-[92vh] overflow-y-auto shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="font-serif text-xl font-semibold text-slate-900">Edit Client, Balances &amp; Cards</h3>
-                <p className="text-[11px] text-slate-500 font-mono">UID: {editUserTarget.uid}</p>
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-serif text-xl font-semibold text-slate-900 truncate">
+                  {editUserTarget.name}
+                </h3>
+                <p className="text-[11px] text-slate-500 font-mono truncate">
+                  {editUserTarget.email} · UID: {editUserTarget.uid}
+                </p>
               </div>
-              <button type="button" onClick={() => setEditUserTarget(null)} className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center">
-                <X className="w-4 h-4 text-slate-500" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <select
+                  aria-label="Switch client in editor"
+                  value={editUserTarget.uid}
+                  onChange={(e) => {
+                    const nextUser = users.find((candidate) => candidate.uid === e.target.value);
+                    if (nextUser) openUserEditor(nextUser, editModalSection);
+                  }}
+                  className="px-2.5 py-1.5 min-h-[40px] rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 max-w-[180px]"
+                >
+                  {users.map((candidate) => (
+                    <option key={candidate.uid} value={candidate.uid}>
+                      {candidate.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setEditUserTarget(null)}
+                  aria-label="Close client manager"
+                  className="min-w-[40px] min-h-[40px] rounded-lg hover:bg-slate-100 inline-flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
             </div>
 
-            <form onSubmit={(e) => void handleSaveUserEdit(e)} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Username</label>
-                  <input type="text" value={editUsername} onChange={(e) => setEditUsername(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Full Name</label>
-                  <input type="text" required value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Email</label>
-                  <input type="email" required value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-              </div>
+            {/* Organized Client Sections Strip */}
+            <div
+              role="tablist"
+              aria-label="Client management sections"
+              className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-100"
+            >
+              {[
+                { id: 'profile' as const, label: 'Identity & KYC' },
+                { id: 'security' as const, label: 'Security & Password' },
+                { id: 'accounts' as const, label: `USD Accounts (${editUserTarget.accounts?.length || 0})` },
+                { id: 'cards' as const, label: `Cards & Limits (${allCards.filter((c) => c.userId === editUserTarget.uid).length})` },
+                { id: 'activity' as const, label: 'Transactions & Loans' },
+              ].map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={editModalSection === sec.id}
+                  onClick={() => setEditModalSection(sec.id)}
+                  className={`shrink-0 px-3.5 py-2 min-h-[38px] rounded-xl font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    editModalSection === sec.id
+                      ? 'bg-[#0A2A5E] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {sec.label}
+                </button>
+              ))}
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Phone</label>
-                  <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Address</label>
-                  <input type="text" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Occupation / Entity</label>
-                  <input type="text" value={editEmployment} onChange={(e) => setEditEmployment(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-              </div>
+            {/* Identity & Accounts Unified Form */}
+            {(editModalSection === 'profile' || editModalSection === 'accounts') && (
+              <form onSubmit={(e) => void handleSaveUserEdit(e)} className="space-y-4">
+                {editModalSection === 'profile' && (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">Username</label>
+                        <input type="text" value={editUsername} onChange={(e) => setEditUsername(e.target.value)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono" />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Full Name</label>
+                        <input type="text" required value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Email</label>
+                        <input type="email" required value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg" />
+                      </div>
+                    </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Tier</label>
-                  <select value={editTier} onChange={(e) => setEditTier(e.target.value as AccountTier)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="Personal">Personal</option>
-                    <option value="Premium">Premium</option>
-                    <option value="Private">Private</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Status</label>
-                  <select value={editStatus} onChange={(e) => setEditStatus(e.target.value as UserStatus)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="active">Active</option>
-                    <option value="frozen">Frozen</option>
-                    <option value="closed">Closed</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Role</label>
-                  <select value={editRole} onChange={(e) => setEditRole(e.target.value as UserRole)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="customer">Customer</option>
-                    <option value="support">Support</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                </div>
-              </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">Phone</label>
+                        <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Address</label>
+                        <input type="text" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Occupation / Entity</label>
+                        <input type="text" value={editEmployment} onChange={(e) => setEditEmployment(e.target.value)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg" />
+                      </div>
+                    </div>
 
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between">
-                  <p className="font-semibold text-slate-900">Deposit Account Balances (USD)</p>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1E4B8F] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={addAcctEnabled}
-                      onChange={(e) => setAddAcctEnabled(e.target.checked)}
-                    />
-                    + Open Additional USD Account
-                  </label>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {(editUserTarget.accounts || []).map((a) => (
-                    <div key={a.accountId} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                      <label className="block font-semibold text-slate-700">
-                        {a.type} ({a.number})
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">Tier</label>
+                        <select value={editTier} onChange={(e) => setEditTier(e.target.value as AccountTier)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg bg-white">
+                          <option value="Personal">Personal</option>
+                          <option value="Premium">Premium</option>
+                          <option value="Private">Private</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Status</label>
+                        <select value={editStatus} onChange={(e) => setEditStatus(e.target.value as UserStatus)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg bg-white">
+                          <option value="active">Active</option>
+                          <option value="frozen">Frozen</option>
+                          <option value="closed">Closed</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Role</label>
+                        <select value={editRole} onChange={(e) => setEditRole(e.target.value as UserRole)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg bg-white">
+                          <option value="customer">Customer</option>
+                          <option value="support">Support</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">KYC Status</label>
+                        <select value={editKycStatus} onChange={(e) => setEditKycStatus(e.target.value as KycStatus)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg bg-white">
+                          <option value="approved">Approved</option>
+                          <option value="pending">Pending</option>
+                          <option value="rejected">Rejected</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {editModalSection === 'accounts' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-slate-900">Deposit Account Balances (USD)</p>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1E4B8F] cursor-pointer min-h-[36px]">
+                        <input
+                          type="checkbox"
+                          checked={addAcctEnabled}
+                          onChange={(e) => setAddAcctEnabled(e.target.checked)}
+                        />
+                        + Open Additional USD Account
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={editAccountBalances[a.accountId] ?? String(a.balance)}
-                        onChange={(e) =>
-                          setEditAccountBalances((prev) => ({ ...prev, [a.accountId]: e.target.value }))
-                        }
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
-                      />
                     </div>
-                  ))}
-                </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {(editUserTarget.accounts || []).map((a) => (
+                        <div key={a.accountId} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="font-semibold text-slate-800">{a.type}</label>
+                            <span className="font-mono text-[11px] text-slate-500">{a.number}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={editAccountBalances[a.accountId] ?? String(a.balance)}
+                            onChange={(e) =>
+                              setEditAccountBalances((prev) => ({ ...prev, [a.accountId]: e.target.value }))
+                            }
+                            className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono bg-white"
+                          />
+                        </div>
+                      ))}
+                    </div>
 
-                {addAcctEnabled && (
-                  <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {addAcctEnabled && (
+                      <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">New Account Type</label>
+                          <select value={addAcctType} onChange={(e) => setAddAcctType(e.target.value as 'Checking' | 'Savings' | 'Treasury')} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg bg-white">
+                            <option value="Checking">Checking</option>
+                            <option value="Savings">Savings</option>
+                            <option value="Treasury">Treasury</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">Opening Balance (USD)</label>
+                          <input type="number" step="0.01" min="0" value={addAcctBal} onChange={(e) => setAddAcctBal(e.target.value)} className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono bg-white" />
+                        </div>
+                      </div>
+                    )}
+
                     <div>
-                      <label className="block font-semibold text-slate-800 mb-1">New Account Type</label>
-                      <select value={addAcctType} onChange={(e) => setAddAcctType(e.target.value as 'Checking' | 'Savings' | 'Treasury')} className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white">
-                        <option value="Checking">Checking</option>
-                        <option value="Savings">Savings</option>
-                        <option value="Treasury">Treasury</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-800 mb-1">Opening Balance (USD)</label>
-                      <input type="number" step="0.01" min="0" value={addAcctBal} onChange={(e) => setAddAcctBal(e.target.value)} className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                      <label className="block font-semibold mb-1">Ledger Adjustment Note</label>
+                      <input
+                        type="text"
+                        value={editAdjNote}
+                        onChange={(e) => setEditAdjNote(e.target.value)}
+                        placeholder="Reason for balance adjustment (logged to client ledger)"
+                        className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg"
+                      />
                     </div>
                   </div>
                 )}
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Ledger Adjustment Note</label>
-                  <input
-                    type="text"
-                    value={editAdjNote}
-                    onChange={(e) => setEditAdjNote(e.target.value)}
-                    placeholder="Reason for balance adjustment (logged to client ledger)"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+                <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setEditUserTarget(null)}
+                    className="px-4 py-2 min-h-[42px] text-slate-600 font-semibold"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busyId === editUserTarget.uid}
+                    className="px-5 py-2.5 min-h-[42px] rounded-lg bg-[#0A2A5E] text-white font-semibold hover:bg-[#1E4B8F] disabled:opacity-60"
+                  >
+                    {busyId === editUserTarget.uid ? 'Saving...' : 'Save Profile & Balances'}
+                  </button>
                 </div>
-                <div>
-                  <label className="block font-semibold mb-1">Set / Reset Client Password (Optional)</label>
-                  <div className="relative">
-                    <input
-                      type={showEditPassword ? 'text' : 'password'}
-                      value={editNewPassword}
-                      onChange={(e) => setEditNewPassword(e.target.value)}
-                      placeholder="Leave blank to keep existing password"
-                      className="w-full px-3 py-2 pr-9 border border-slate-300 rounded-lg"
-                    />
+              </form>
+            )}
+
+            {/* Security & Password Section */}
+            {editModalSection === 'security' && (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                      <KeyRound className="w-4 h-4 text-[#0A2A5E]" />
+                      <span>Credentials &amp; Password Control</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <span className={editUserTarget.hasPassword ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                        {editUserTarget.hasPassword ? 'Password Configured' : 'No Password Configured'}
+                      </span>
+                      {editUserTarget.passwordUpdatedAt && (
+                        <span>· Updated {formatDateLocalized(editUserTarget.passwordUpdatedAt)}</span>
+                      )}
+                      {Boolean(editUserTarget.lastLogin) && (
+                        <span>· Last login {formatDateLocalized(editUserTarget.lastLogin)}</span>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Passwords are stored using salted cryptographic hashing. Enter a new password below to immediately replace it for {editUserTarget.email}.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                    <div className="relative sm:col-span-8">
+                      <input
+                        type={showEditPassword ? 'text' : 'password'}
+                        value={editNewPassword}
+                        onChange={(e) => setEditNewPassword(e.target.value)}
+                        placeholder="New password (min. 6 characters)"
+                        className="w-full px-3 py-2 min-h-[42px] pr-10 border border-slate-300 rounded-lg bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEditPassword((v) => !v)}
+                        aria-label={showEditPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700"
+                      >
+                        {showEditPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setShowEditPassword((v) => !v)}
-                      aria-label={showEditPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      disabled={pwdResetBusy}
+                      onClick={() => void handleInstantPasswordReset()}
+                      className="sm:col-span-4 px-3 py-2 min-h-[42px] rounded-lg bg-slate-900 hover:bg-[#0A2A5E] text-white font-semibold disabled:opacity-60"
                     >
-                      {showEditPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {pwdResetBusy ? 'Updating...' : 'Reset Password Now'}
                     </button>
                   </div>
+                  {pwdResetFeedback && (
+                    <p className={`text-[11px] font-medium ${pwdResetFeedback.ok ? 'text-emerald-700' : 'text-rose-700'}`}>
+                      {pwdResetFeedback.text}
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900">Quick Status Override</p>
+                    <p className="text-[11px] text-slate-500">
+                      Current status: <span className="capitalize font-semibold">{editUserTarget.status}</span> · KYC: <span className="capitalize font-semibold">{editUserTarget.kycStatus}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyId === `status_${editUserTarget.uid}`}
+                    onClick={() => void handleQuickToggleStatus(editUserTarget)}
+                    className="px-4 py-2 min-h-[40px] rounded-lg border border-slate-300 text-slate-800 font-semibold hover:bg-slate-50"
+                  >
+                    {editUserTarget.status === 'active' ? 'Freeze Client Access' : 'Restore Active Access'}
+                  </button>
                 </div>
               </div>
+            )}
 
-              <div className="flex justify-end gap-3">
-                <button type="submit" disabled={busyId === editUserTarget.uid} className="px-4 py-2.5 min-h-[40px] rounded-lg bg-[#0A2A5E] text-white font-semibold">
-                  Save Profile &amp; Balances
-                </button>
+            {/* Cards & Limits CRUD Section */}
+            {editModalSection === 'cards' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 font-semibold text-slate-900">
+                  <CreditCard className="w-4 h-4 text-[#0A2A5E]" />
+                  <span>Issued Cards &amp; Credit Limits</span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {allCards.filter((c) => c.userId === editUserTarget.uid).length === 0 ? (
+                    <p className="text-[11px] text-slate-500 py-3">No cards issued to this client yet.</p>
+                  ) : (
+                    allCards
+                      .filter((c) => c.userId === editUserTarget.uid)
+                      .map((card) => {
+                        const draft = cardEdits[card.id] || {
+                          dailyLimit: String(card.dailyLimit),
+                          monthlyLimit: String(card.monthlyLimit),
+                          cardType: (card.cardType || 'debit') as 'debit' | 'credit',
+                          status: card.status,
+                        };
+                        return (
+                          <div key={card.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                            <div className="sm:col-span-2">
+                              <span className="font-mono font-semibold text-slate-900 block">*{card.last4}</span>
+                              <span className="text-[10px] text-slate-500">Exp {card.expiry}</span>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] text-slate-500 mb-0.5">Type</label>
+                              <select
+                                value={draft.cardType}
+                                onChange={(e) =>
+                                  setCardEdits((prev) => ({
+                                    ...prev,
+                                    [card.id]: { ...draft, cardType: e.target.value as 'debit' | 'credit' },
+                                  }))
+                                }
+                                className="w-full px-2 py-2 min-h-[38px] border border-slate-300 rounded bg-white"
+                              >
+                                <option value="credit">Credit</option>
+                                <option value="debit">Debit</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] text-slate-500 mb-0.5">Daily ($)</label>
+                              <input
+                                type="number"
+                                value={draft.dailyLimit}
+                                onChange={(e) =>
+                                  setCardEdits((prev) => ({
+                                    ...prev,
+                                    [card.id]: { ...draft, dailyLimit: e.target.value },
+                                  }))
+                                }
+                                className="w-full px-2 py-2 min-h-[38px] border border-slate-300 rounded font-mono bg-white"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] text-slate-500 mb-0.5">Monthly ($)</label>
+                              <input
+                                type="number"
+                                value={draft.monthlyLimit}
+                                onChange={(e) =>
+                                  setCardEdits((prev) => ({
+                                    ...prev,
+                                    [card.id]: { ...draft, monthlyLimit: e.target.value },
+                                  }))
+                                }
+                                className="w-full px-2 py-2 min-h-[38px] border border-slate-300 rounded font-mono bg-white"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] text-slate-500 mb-0.5">Status</label>
+                              <select
+                                value={draft.status}
+                                onChange={(e) =>
+                                  setCardEdits((prev) => ({
+                                    ...prev,
+                                    [card.id]: { ...draft, status: e.target.value as 'active' | 'frozen' },
+                                  }))
+                                }
+                                className="w-full px-2 py-2 min-h-[38px] border border-slate-300 rounded bg-white"
+                              >
+                                <option value="active">Active</option>
+                                <option value="frozen">Frozen</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-2 flex gap-1.5 justify-end">
+                              <button
+                                type="button"
+                                disabled={busyId === card.id}
+                                onClick={() => void handleCardSave(card)}
+                                className="px-3 py-2 min-h-[38px] rounded bg-[#0A2A5E] text-white font-semibold"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await adminDeleteCard(card, actor);
+                                    addToast({ title: 'Card Deleted', variant: 'info' });
+                                  } catch (err) {
+                                    addToast({ title: 'Card Delete Failed', description: err instanceof Error ? err.message : 'Error.', variant: 'error' });
+                                  }
+                                }}
+                                aria-label="Delete card"
+                                className="px-2.5 py-2 min-h-[38px] rounded border border-rose-200 text-rose-700 hover:bg-rose-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-dashed border-slate-300 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Issue Card Type</label>
+                    <select value={newCardType} onChange={(e) => setNewCardType(e.target.value as 'debit' | 'credit')} className="w-full px-2 py-2 min-h-[38px] border border-slate-300 rounded bg-white">
+                      <option value="credit">Credit Card</option>
+                      <option value="debit">Debit Card</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Daily Limit ($)</label>
+                    <input type="number" value={newCardDaily} onChange={(e) => setNewCardDaily(e.target.value)} className="w-full px-2 py-2 min-h-[38px] border border-slate-300 rounded font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Credit / Monthly Limit ($)</label>
+                    <input type="number" value={newCardMonthly} onChange={(e) => setNewCardMonthly(e.target.value)} className="w-full px-2 py-2 min-h-[38px] border border-slate-300 rounded font-mono" />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyId === 'new_card'}
+                    onClick={() => void handleIssueCardForUser()}
+                    className="px-3 py-2 min-h-[38px] rounded-lg bg-[#0A2A5E] text-white font-semibold"
+                  >
+                    + Issue Card
+                  </button>
+                </div>
               </div>
-            </form>
+            )}
 
-            {/* Full Cards & Credit Limits CRUD Section */}
-            <div className="pt-4 border-t border-slate-200 space-y-3">
-              <div className="flex items-center gap-2 font-semibold text-slate-900">
-                <CreditCard className="w-4 h-4 text-[#0A2A5E]" />
-                <span>Cards &amp; Credit Limits CRUD</span>
-              </div>
-
-              <div className="space-y-2.5">
-                {allCards
-                  .filter((c) => c.userId === editUserTarget.uid)
-                  .map((card) => {
-                    const draft = cardEdits[card.id] || {
-                      dailyLimit: String(card.dailyLimit),
-                      monthlyLimit: String(card.monthlyLimit),
-                      cardType: (card.cardType || 'debit') as 'debit' | 'credit',
-                      status: card.status,
-                    };
+            {/* Client Transactions & Loans Activity Section */}
+            {editModalSection === 'activity' && (
+              <div className="space-y-5">
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-slate-900">Recent Ledger Transactions</p>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTxUserId(editUserTarget.uid);
+                          setTxAccountId(editUserTarget.accounts?.[0]?.accountId || '');
+                          setEditUserTarget(null);
+                          setCreateTxOpen(true);
+                        }}
+                        className="text-[11px] font-semibold text-[#0A2A5E] hover:underline"
+                      >
+                        + Record Transaction
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLedgerSearch(editUserTarget.name);
+                          setEditUserTarget(null);
+                          setTab('ledger');
+                        }}
+                        className="text-[11px] font-semibold text-[#1E4B8F] hover:underline"
+                      >
+                        Open Full Ledger →
+                      </button>
+                    </div>
+                  </div>
+                  {(() => {
+                    const userTxs = allTransactions
+                      .filter((t) => t.userId === editUserTarget.uid)
+                      .slice(0, 8);
+                    if (userTxs.length === 0) {
+                      return <p className="text-[11px] text-slate-500 py-2">No transactions recorded for this client yet.</p>;
+                    }
                     return (
-                      <div key={card.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                        <div className="sm:col-span-2">
-                          <span className="font-mono font-semibold text-slate-900 block">*{card.last4}</span>
-                          <span className="text-[10px] text-slate-500">Exp {card.expiry}</span>
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="block text-[10px] text-slate-500 mb-0.5">Type</label>
-                          <select
-                            value={draft.cardType}
-                            onChange={(e) =>
-                              setCardEdits((prev) => ({
-                                ...prev,
-                                [card.id]: { ...draft, cardType: e.target.value as 'debit' | 'credit' },
-                              }))
-                            }
-                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                          >
-                            <option value="credit">Credit</option>
-                            <option value="debit">Debit</option>
-                          </select>
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="block text-[10px] text-slate-500 mb-0.5">Daily ($)</label>
-                          <input
-                            type="number"
-                            value={draft.dailyLimit}
-                            onChange={(e) =>
-                              setCardEdits((prev) => ({
-                                ...prev,
-                                [card.id]: { ...draft, dailyLimit: e.target.value },
-                              }))
-                            }
-                            className="w-full px-2 py-1.5 border border-slate-300 rounded font-mono bg-white"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="block text-[10px] text-slate-500 mb-0.5">Monthly / Limit ($)</label>
-                          <input
-                            type="number"
-                            value={draft.monthlyLimit}
-                            onChange={(e) =>
-                              setCardEdits((prev) => ({
-                                ...prev,
-                                [card.id]: { ...draft, monthlyLimit: e.target.value },
-                              }))
-                            }
-                            className="w-full px-2 py-1.5 border border-slate-300 rounded font-mono bg-white"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="block text-[10px] text-slate-500 mb-0.5">Status</label>
-                          <select
-                            value={draft.status}
-                            onChange={(e) =>
-                              setCardEdits((prev) => ({
-                                ...prev,
-                                [card.id]: { ...draft, status: e.target.value as 'active' | 'frozen' },
-                              }))
-                            }
-                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                          >
-                            <option value="active">Active</option>
-                            <option value="frozen">Frozen</option>
-                          </select>
-                        </div>
-                        <div className="sm:col-span-2 flex gap-1.5 justify-end">
-                          <button
-                            type="button"
-                            disabled={busyId === card.id}
-                            onClick={() => void handleCardSave(card)}
-                            className="px-3 py-1.5 rounded bg-[#0A2A5E] text-white font-semibold"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await adminDeleteCard(card, actor);
-                                addToast({ title: 'Card Deleted', variant: 'info' });
-                              } catch (err) {
-                                addToast({ title: 'Card Delete Failed', description: err instanceof Error ? err.message : 'Error.', variant: 'error' });
-                              }
-                            }}
-                            className="px-2.5 py-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden bg-slate-50/60">
+                        {userTxs.map((tx) => (
+                          <div key={tx.id} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-800 truncate">{tx.recipientName}</p>
+                              <p className="text-[10px] text-slate-500">
+                                {formatDateLocalized(tx.createdAt)} · <span className="capitalize">{tx.status}</span> · {tx.type}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                                {formatUSD(tx.amount)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditTxTarget(tx);
+                                  setEditTxRecipient(tx.recipientName);
+                                  setEditTxRecipientAcct(tx.recipientAccount || '');
+                                  setEditTxCategory(tx.category || 'Transfer');
+                                  setEditTxAmount(String(tx.amount));
+                                  setEditTxFee(String(tx.fee || 0));
+                                  setEditTxType(tx.type);
+                                  setEditTxStatus(tx.status);
+                                  setEditTxNote(tx.note || '');
+                                  setEditTxAdminNote(tx.adminNote || '');
+                                  setEditUserTarget(null);
+                                  setTab('ledger');
+                                }}
+                                className="px-2.5 py-1.5 min-h-[32px] rounded border border-slate-300 bg-white text-[11px] font-semibold text-[#0A2A5E]"
+                              >
+                                Edit
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     );
-                  })}
-              </div>
+                  })()}
+                </div>
 
-              <div className="p-3 rounded-xl border border-dashed border-slate-300 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-                <div>
-                  <label className="block text-[10px] text-slate-500 mb-0.5">Issue Card Type</label>
-                  <select value={newCardType} onChange={(e) => setNewCardType(e.target.value as 'debit' | 'credit')} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white">
-                    <option value="credit">Credit Card</option>
-                    <option value="debit">Debit Card</option>
-                  </select>
+                <div className="space-y-2.5 pt-3 border-t border-slate-200">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-slate-900">Client Credit Facilities &amp; Loans</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditUserTarget(null);
+                        setTab('loans');
+                      }}
+                      className="text-[11px] font-semibold text-[#1E4B8F] hover:underline"
+                    >
+                      Loan Servicing →
+                    </button>
+                  </div>
+                  {(() => {
+                    const userLoans = allLoans.filter((l) => l.userId === editUserTarget.uid);
+                    if (userLoans.length === 0) {
+                      return <p className="text-[11px] text-slate-500 py-2">No active or historical loans on file.</p>;
+                    }
+                    return (
+                      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden bg-slate-50/60">
+                        {userLoans.map((loan) => (
+                          <div key={loan.id} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-800 truncate">{loan.product}</p>
+                              <p className="text-[10px] text-slate-500">
+                                {loan.interestRate}% APR · <span className="capitalize">{loan.status}</span> · {loan.termMonths} mos
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                                {formatUSD(loan.remainingBalance)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedLoan(loan);
+                                  setLoanEditApr(String(loan.interestRate));
+                                  setLoanEditStatus(loan.status);
+                                  setEditUserTarget(null);
+                                }}
+                                className="px-2.5 py-1.5 min-h-[32px] rounded border border-slate-300 bg-white text-[11px] font-semibold text-[#0A2A5E]"
+                              >
+                                Service
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
-                <div>
-                  <label className="block text-[10px] text-slate-500 mb-0.5">Daily Limit ($)</label>
-                  <input type="number" value={newCardDaily} onChange={(e) => setNewCardDaily(e.target.value)} className="w-full px-2 py-1.5 border border-slate-300 rounded font-mono" />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-slate-500 mb-0.5">Credit / Monthly Limit ($)</label>
-                  <input type="number" value={newCardMonthly} onChange={(e) => setNewCardMonthly(e.target.value)} className="w-full px-2 py-1.5 border border-slate-300 rounded font-mono" />
-                </div>
-                <button
-                  type="button"
-                  disabled={busyId === 'new_card'}
-                  onClick={() => void handleIssueCardForUser()}
-                  className="px-3 py-2 rounded-lg bg-[#0A2A5E] text-white font-semibold"
-                >
-                  + Issue Card
-                </button>
               </div>
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -2931,6 +3993,65 @@ export function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* Mobile Sticky Bottom Executive Navigation Bar */}
+      <nav
+        aria-label="Mobile Executive Quick Navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 hct-safe-bottom px-2 py-1.5 grid grid-cols-5 gap-1 shadow-[0_-8px_24px_rgba(15,23,42,0.08)]"
+      >
+        <button
+          type="button"
+          onClick={() => setTab('overview')}
+          className={`min-h-[46px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+            tab === 'overview' ? 'bg-[#0A2A5E] text-white' : 'text-slate-600'
+          }`}
+        >
+          <LayoutDashboard className="w-4 h-4" />
+          <span>Overview</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('users')}
+          className={`min-h-[46px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+            tab === 'users' ? 'bg-[#0A2A5E] text-white' : 'text-slate-600'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Users ({users.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab(nextApprovalTab)}
+          className={`relative min-h-[46px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+            tab === 'kyc' || tab === 'pendingTx' || tab === 'pendingLoans'
+              ? 'bg-[#0A2A5E] text-white'
+              : 'text-slate-600'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" />
+          <span>Approvals{pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab(isAdmin ? 'settings' : 'ledger')}
+          className={`min-h-[46px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+            tab === 'settings' || (!isAdmin && tab === 'ledger')
+              ? 'bg-[#0A2A5E] text-white'
+              : 'text-slate-600'
+          }`}
+        >
+          {isAdmin ? <Settings className="w-4 h-4" /> : <Receipt className="w-4 h-4" />}
+          <span>{isAdmin ? 'Platform' : 'Ledger'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="min-h-[46px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
+        >
+          <Menu className="w-4 h-4" />
+          <span>All Menu</span>
+        </button>
+      </nav>
     </div>
   );
 }

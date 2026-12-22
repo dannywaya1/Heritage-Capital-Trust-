@@ -33,7 +33,7 @@ export function CapabilitiesPage() {
       {/* Architectural Treasury Header Banner */}
       <section className="relative bg-[#06152D] text-white overflow-hidden">
         <img
-          src="/src/assets/images/treasury_clearing_hub_1797549190207.jpg"
+          src="/src/assets/images/enterprise_wealth_pavilion_1797748453810.jpg"
           alt="Heritage Capital Trust Institutional Treasury Clearing Operations"
           referrerPolicy="no-referrer"
           loading="eager"

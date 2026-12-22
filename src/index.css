@@ -6,6 +6,11 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+:root {
+  --hct-primary: #0A2A5E;
+  --hct-accent: #D4AF37;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -27,7 +32,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #D4AF37;
+    outline: 2px solid var(--hct-accent, #D4AF37);
     outline-offset: 2px;
   }
 }
@@ -119,11 +124,11 @@
 }
 
 .hct-hero-gradient {
-  background: linear-gradient(135deg, #06152D 0%, #0A2A5E 52%, #1E4B8F 100%);
+  background: linear-gradient(135deg, #06152D 0%, var(--hct-primary, #0A2A5E) 52%, #1E4B8F 100%);
 }
 
 .hct-gold-gradient {
-  background: linear-gradient(135deg, #B48A1E 0%, #D4AF37 55%, #F0D06B 100%);
+  background: linear-gradient(135deg, #B48A1E 0%, var(--hct-accent, #D4AF37) 55%, #F0D06B 100%);
 }
 
 /* Smooth Compositor Interactive Micro-Transitions */
@@ -152,7 +157,7 @@
   right: 0;
   bottom: -4px;
   height: 1.5px;
-  background: #D4AF37;
+  background: var(--hct-accent, #D4AF37);
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -186,6 +191,62 @@
   animation-play-state: paused;
 }
 
+/* Tactile Interaction & 3D Card Effects (GPU-compositor transform & opacity only) */
+.hct-tap-spring {
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms ease,
+    filter 160ms ease;
+}
+
+.hct-tap-spring:active {
+  transform: scale(0.965);
+}
+
+@keyframes hct-holo-sweep {
+  0% {
+    transform: translate3d(-140%, -20%, 0) rotate(18deg);
+  }
+  100% {
+    transform: translate3d(160%, 20%, 0) rotate(18deg);
+  }
+}
+
+.hct-holo-foil::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    90deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.16) 46%,
+    rgba(212, 175, 55, 0.24) 50%,
+    rgba(56, 189, 248, 0.16) 54%,
+    transparent 65%
+  );
+  transform: translate3d(-140%, -20%, 0) rotate(18deg);
+  pointer-events: none;
+}
+
+.hct-holo-foil:hover::after {
+  animation: hct-holo-sweep 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes hct-nfc-ring {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
+.hct-nfc-wave {
+  animation: hct-nfc-ring 850ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -196,10 +257,25 @@
   .hct-card-interactive,
   .hct-card-interactive:hover,
   .hct-liquid-sheen::before,
-  .hct-nav-link::after {
+  .hct-nav-link::after,
+  .hct-tap-spring,
+  .hct-tap-spring:active {
     transition: none;
     transform: none;
   }
+  .hct-holo-foil:hover::after,
+  .hct-nfc-wave {
+    animation: none;
+  }
+}
+
+/* Standalone PWA Safe-Area Insets */
+.hct-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.hct-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Print Styles for Official Receipts & Monthly Statements */
@@ -215,3 +291,4 @@
     display: block !important;
   }
 }
+

@@ -38,7 +38,7 @@
   },
   "voice": {
     "welcome": "Bienvenue chez Heritage Capital Trust, {{name}}. Votre compte est actif.",
-    "welcomeBack": "Bon retour, {{name}}. Votre solde USD est de {{balance}}.",
+    "welcomeBack": "Bon retour chez Heritage Capital Trust, {{name}}. Votre session est active.",
     "transferCompleted": "Le virement de {{amount}} vers {{recipient}} a été effectué.",
     "transferDeclined": "Votre transaction a été refusée. Veuillez contacter le support.",
     "loanApproved": "Votre prêt de {{amount}} a été approuvé et crédité.",

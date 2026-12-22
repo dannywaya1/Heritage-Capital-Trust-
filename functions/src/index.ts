@@ -142,7 +142,7 @@ export const approveSignup = onCall(async (request) => {
     tx.set(db.collection('notifications').doc(uid).collection('items').doc(), {
       title: 'Welcome to Heritage Capital Trust',
       body: `Your KYC verification is complete and Checking ${checkingNum} is now active.`,
-      type: 'account',
+      type: 'kyc',
       read: false,
       link: '/dashboard',
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -203,8 +203,9 @@ export const approveTransaction = onCall(async (request) => {
       ...ptx,
       status: 'completed',
       adminNote: note,
+      approvedBy: actor.email,
       receiptNumber: `HCT-${Date.now().toString().slice(-8)}`,
-      settledAt: admin.firestore.FieldValue.serverTimestamp(),
+      approvedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     tx.delete(pendingRef);
     tx.set(db.collection('notifications').doc(ptx.userId).collection('items').doc(), {
@@ -235,7 +236,8 @@ export const declineTransaction = onCall(async (request) => {
       ...ptx,
       status: 'declined',
       adminNote: note,
-      settledAt: admin.firestore.FieldValue.serverTimestamp(),
+      approvedBy: actor.email,
+      approvedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     tx.delete(pendingRef);
     writeAuditLogTx(tx, actor, 'DECLINE_TRANSACTION', pendingTxId, `Declined $${ptx.amount}: ${note}`);
@@ -512,7 +514,7 @@ export const refundTransaction = onCall(async (request) => {
     accounts[idx] = { ...accounts[idx], balance: Number((Number(accounts[idx].balance || 0) + refundTotal).toFixed(2)) };
 
     tx.update(userRef, { accounts });
-    tx.update(txRef, { status: 'refunded', adminNote: reason });
+    tx.update(txRef, { adminNote: `Refunded: ${reason}` });
     tx.set(db.collection('transactions').doc(), {
       userId: orig.userId,
       userName: orig.userName || '',
@@ -654,7 +656,7 @@ export const processScheduledPayments = onSchedule('every day 06:00', async () =
   const today = new Date().toISOString().slice(0, 10);
   const dueSnap = await db
     .collection('scheduled_payments')
-    .where('active', '==', true)
+    .where('status', '==', 'scheduled')
     .where('dueDate', '<=', today)
     .limit(100)
     .get();
@@ -667,12 +669,12 @@ export const processScheduledPayments = onSchedule('every day 06:00', async () =
       userId: sp.userId,
       userName: sp.userName || 'Client',
       fromAccountId: sp.fromAccountId,
-      recipientName: sp.billerName,
-      recipientAccount: sp.accountRef,
+      recipientName: sp.payeeName || 'Scheduled Payee',
+      recipientAccount: sp.accountRef || 'BILLPAY',
       amount: Number(sp.amount),
       fee: 0,
       type: 'bill_payment',
-      category: sp.category || 'Utilities & Bills',
+      category: sp.payeeCategory || 'Utilities & Bills',
       note: 'Automated recurring bill payment',
       status: 'pending',
       fraudFlag: false,

@@ -196,6 +196,7 @@ export function CardsPage() {
                   revealed={isRevealed}
                   onToggleReveal={() => void handleRevealPan(card.id)}
                   onCopyPan={(fullPan) => void handleCopyPan(fullPan, card.last4)}
+                  showTapSimulation
                 />
 
                 {/* Card Controls & Utilization */}
@@ -222,9 +223,15 @@ export function CardsPage() {
                       <label className="block text-slate-600 mb-1">Daily USD Spend Ceiling</label>
                       <select
                         value={card.dailyLimit}
-                        onChange={(e) =>
-                          void updateCardSettings(card.id, { dailyLimit: Number(e.target.value) })
-                        }
+                        onChange={(e) => {
+                          const nextLim = Number(e.target.value);
+                          void updateCardSettings(card.id, { dailyLimit: nextLim });
+                          addToast({
+                            title: 'Spend Ceiling Updated',
+                            description: `Daily USD limit for *${card.last4} set to ${formatUSD(nextLim)}.`,
+                            variant: 'info',
+                          });
+                        }}
                         className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg font-mono bg-white/85"
                       >
                         {[2500, 5000, 10000, 15000, 25000, 50000, 100000, 250000].map((v) => (
@@ -237,10 +244,16 @@ export function CardsPage() {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        void updateCardSettings(card.id, { status: isFrozen ? 'active' : 'frozen' })
-                      }
-                      className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      onClick={() => {
+                        const nextStatus = isFrozen ? 'active' : 'frozen';
+                        void updateCardSettings(card.id, { status: nextStatus });
+                        addToast({
+                          title: nextStatus === 'frozen' ? 'Card Frozen' : 'Card Reactivated',
+                          description: `Card ending in *${card.last4} is now ${nextStatus}.`,
+                          variant: nextStatus === 'frozen' ? 'info' : 'success',
+                        });
+                      }}
+                      className={`hct-tap-spring inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                         isFrozen
                           ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                           : 'border border-rose-200 bg-white/80 text-rose-700 hover:bg-rose-50'

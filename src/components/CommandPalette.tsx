@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRightLeft,
   CreditCard,
+  Database,
   FileText,
   Landmark,
   LayoutDashboard,
@@ -12,6 +13,7 @@ import {
   Search,
   Settings,
   Shield,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -29,10 +31,13 @@ export function CommandPalette() {
   const navigate = useNavigate();
   const activeModal = useUIStore((s) => s.activeModal);
   const openModal = useUIStore((s) => s.openModal);
+  const openAdminAuth = useUIStore((s) => s.openAdminAuth);
   const closeModal = useUIStore((s) => s.closeModal);
   const setChatOpen = useUIStore((s) => s.setChatOpen);
   const userProfile = useAuthStore((s) => s.userProfile);
   const isAdmin = useAuthStore((s) => s.isAdmin);
+  const isSupport = useAuthStore((s) => s.isSupport);
+  const adminSessionToken = useAuthStore((s) => s.adminSessionToken);
   const [query, setQuery] = useState('');
 
   const open = activeModal === 'commandPalette';
@@ -53,6 +58,10 @@ export function CommandPalette() {
 
   const items: CommandItem[] = useMemo(() => {
     const list: CommandItem[] = [];
+    const goToExecutive = (path: string) => {
+      if (adminSessionToken) navigate(path);
+      else openAdminAuth(path);
+    };
     if (userProfile?.kycStatus === 'approved') {
       list.push(
         { id: 'ov', label: 'Dashboard Overview', section: 'Navigation', icon: LayoutDashboard, action: () => navigate('/dashboard') },
@@ -77,17 +86,25 @@ export function CommandPalette() {
         { id: 'su', label: 'Open an Account (KYC)', section: 'Auth', icon: FileText, action: () => navigate('/auth/signup') }
       );
     }
+    if (isAdmin || isSupport) {
+      list.push(
+        { id: 'adm', label: 'Executive Console Overview', section: 'Executive', icon: Shield, action: () => goToExecutive('/admin') },
+        { id: 'adm-users', label: 'Manage All Users, Balances & Passwords', section: 'Executive', icon: Users, action: () => goToExecutive('/admin?tab=users') },
+        { id: 'adm-ledger', label: 'Global USD Ledger & Refunds', section: 'Executive', icon: Receipt, action: () => goToExecutive('/admin?tab=ledger') },
+        { id: 'adm-tx', label: 'Pending Wire & KYC Approvals', section: 'Executive', icon: ArrowRightLeft, action: () => goToExecutive('/admin?tab=pendingTx') }
+      );
+    }
     if (isAdmin) {
       list.push({
-        id: 'adm',
-        label: 'Executive Control Plane',
-        section: 'Administration',
-        icon: Shield,
-        action: () => openModal('adminAuth'),
+        id: 'adm-settings',
+        label: 'Platform-Wide Settings & Database',
+        section: 'Executive',
+        icon: Database,
+        action: () => goToExecutive('/admin?tab=settings'),
       });
     }
     return list;
-  }, [userProfile, isAdmin, navigate, openModal, setChatOpen]);
+  }, [userProfile, isAdmin, isSupport, adminSessionToken, navigate, openModal, openAdminAuth, setChatOpen]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

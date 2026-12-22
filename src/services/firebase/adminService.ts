@@ -20,9 +20,14 @@ import { useAuthStore } from '@/store/useAuthStore';
 import {
   JOAN_CANONICAL_EMAIL,
   JOAN_PLACEHOLDER_UID,
+  KEANU_CANONICAL_EMAIL,
+  KEANU_PLACEHOLDER_UID,
   buildJoanCreditCardDoc,
   buildJoanTransactions,
   buildJoanUserDoc,
+  buildKeanuCreditCardDoc,
+  buildKeanuTransactions,
+  buildKeanuUserDoc,
 } from './bankingService';
 import {
   buildAmortizationSchedule,
@@ -33,6 +38,7 @@ import {
 import type {
   AccountTier,
   BankAccount,
+  KycStatus,
   LoanRecord,
   PendingLoan,
   PendingSignup,
@@ -602,6 +608,7 @@ export async function adminEditUser(params: {
   tier?: AccountTier;
   status: UserStatus;
   role: UserRole;
+  kycStatus?: KycStatus;
   accountBalances?: Record<string, number>;
   accountIdToAdjust?: string;
   newAccountBalance?: number;
@@ -624,6 +631,7 @@ export async function adminEditUser(params: {
         tier: params.tier,
         status: params.status,
         role: params.role,
+        ...(params.kycStatus ? { kycStatus: params.kycStatus } : {}),
         accountBalances: params.accountBalances,
         newAccountToAdd: params.newAccountToAdd,
         adjustmentNote: params.adjustmentNote,
@@ -1445,6 +1453,80 @@ export async function adminSeedJoanReevesIfMissing(
       summary: 'Provisioned Joan Luiser (joanreeves / joancdy@gmail.com) portfolio, $200,000 credit limit card, and 2026 ledger history.',
       beforeState: '{}',
       afterState: JSON.stringify({ checking: 250000000, savings: 550050, creditLimit: 200000 }),
+      timestamp: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function adminSetUserPassword(
+  uid: string,
+  newPassword: string
+): Promise<{ ok: boolean; user?: UserProfile; message?: string }> {
+  if (!hasAdminBackendToken()) {
+    throw new Error('Unlock the Executive Console to reset credential passwords.');
+  }
+  const res = await apiRequest<{ ok: boolean; user?: UserProfile; message?: string }>(
+    `/api/admin/users/${encodeURIComponent(uid)}/password`,
+    {
+      method: 'POST',
+      includeAdminToken: true,
+      body: { newPassword },
+    }
+  );
+  notifyAdminSync();
+  return res;
+}
+
+export async function adminSeedKeanuReevesIfMissing(
+  actor: AdminActor,
+  force = false
+): Promise<boolean> {
+  if (!hasFirebaseAuth()) return false;
+  try {
+    const existingByEmail = await getDocs(
+      query(collection(db, 'users'), where('email', '==', KEANU_CANONICAL_EMAIL), limit(1))
+    );
+    if (!existingByEmail.empty) {
+      return false;
+    }
+
+    if (!force) {
+      const deletionCheck = await getDocs(
+        query(collection(db, 'audit_logs'), where('action', '==', 'delete_user'), limit(25))
+      );
+      const wasDeletedByAdmin = deletionCheck.docs.some((d) => d.data()?.target === KEANU_CANONICAL_EMAIL);
+      if (wasDeletedByAdmin) {
+        return false;
+      }
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', KEANU_PLACEHOLDER_UID), {
+      ...buildKeanuUserDoc(KEANU_PLACEHOLDER_UID),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'cards', 'card_cc_keanureeves'), {
+      ...buildKeanuCreditCardDoc(KEANU_PLACEHOLDER_UID),
+      createdAt: serverTimestamp(),
+    });
+    for (const txItem of buildKeanuTransactions(KEANU_PLACEHOLDER_UID)) {
+      const { id, ...rest } = txItem;
+      batch.set(doc(db, 'transactions', id), rest);
+    }
+    batch.set(doc(db, 'audit_logs', makeId('audit')), {
+      adminId: actor.uid,
+      adminEmail: actor.email,
+      action: 'seed_canonical_client',
+      target: KEANU_PLACEHOLDER_UID,
+      summary: 'Provisioned Keanu Reeves (keanureeves / keanu111400@gmail.com) portfolio, Treasury funds, and Private Credit Card.',
+      beforeState: '{}',
+      afterState: JSON.stringify({ checking: 1850000, savings: 4250000, treasury: 12500000, creditLimit: 250000 }),
       timestamp: serverTimestamp(),
     });
 

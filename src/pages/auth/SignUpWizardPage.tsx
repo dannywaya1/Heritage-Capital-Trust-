@@ -88,15 +88,27 @@ export function SignUpWizardPage() {
     addToast({ title: 'Phone Number Verified', variant: 'success' });
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []).slice(0, 4);
-    const mapped = files.map((file) => ({
-      name: file.name,
-      type: file.type || 'application/pdf',
-      sizeLabel: `${Math.max(1, Math.round(file.size / 1024))} KB`,
-      previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
-    }));
-    setKycDocs((prev) => [...prev, ...mapped].slice(0, 6));
+    if (!files.length) return;
+    try {
+      const { uploadKycDocument } = await import('@/services/firebase/storageService');
+      const uidForPath = firebaseUser?.uid || `pending_${Date.now()}`;
+      const mapped = await Promise.all(
+        files.map(async (file) => {
+          const uploaded = await uploadKycDocument(uidForPath, file);
+          return {
+            name: file.name,
+            type: file.type || 'application/pdf',
+            sizeLabel: `${Math.max(1, Math.round(file.size / 1024))} KB`,
+            previewUrl: uploaded.url || (file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined),
+          };
+        })
+      );
+      setKycDocs((prev) => [...prev, ...mapped].slice(0, 6));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to attach verification document.');
+    }
   };
 
   const startCamera = async () => {
