@@ -18,7 +18,7 @@
         "kycStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "preferredLanguage": { "type": "string", "enum": ["en", "es", "fr", "de", "ar", "zh", "pt", "hi"] },
         "accounts": { "type": "array", "description": "Bounded list of USD accounts (Checking, Savings, Treasury)" },
-        "preferences": { "type": "object", "description": "User UI preferences: language, balanceMasked, voiceEnabled, emailAlerts, pushAlerts" },
+        "preferences": { "type": "object", "description": "User UI preferences: language, balanceMasked, voiceEnabled, soundAlerts, emailAlerts, pushAlerts, and bounded linkedExternalBanks (<=10 masked external bank authorization records)" },
         "totpEnabled": { "type": "boolean" },
         "status": { "type": "string", "enum": ["active", "frozen", "closed"] },
         "avatarUrl": { "type": "string", "maxLength": 1024 },

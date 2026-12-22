@@ -2189,6 +2189,8 @@ async function startServer() {
       accountBalances,
       newAccountToAdd,
       adjustmentNote,
+      linkedExternalBanks,
+      verifiedExternalBankNotice,
     } = req.body ?? {};
 
     if (typeof newPassword === 'string' && newPassword.trim().length > 0 && newPassword.trim().length < 6) {
@@ -2282,6 +2284,45 @@ async function startServer() {
     if (['active', 'frozen', 'closed'].includes(status)) current.status = status;
     if (['customer', 'support', 'admin'].includes(role)) current.role = role;
     if (['pending', 'approved', 'rejected'].includes(kycStatus)) current.kycStatus = kycStatus;
+
+    if (Array.isArray(linkedExternalBanks)) {
+      const sanitizedBanks: StoredLinkedExternalBank[] = linkedExternalBanks
+        .slice(0, 10)
+        .filter((b: unknown): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+        .map((b: Record<string, unknown>): StoredLinkedExternalBank => ({
+          id: String(b.id || `ext_${Date.now()}`).slice(0, 64),
+          referenceId: String(b.referenceId || '').slice(0, 48),
+          targetAccountId: String(b.targetAccountId || '').slice(0, 64),
+          targetAccountLabel: String(b.targetAccountLabel || '').slice(0, 80),
+          bankName: String(b.bankName || '').slice(0, 120),
+          accountHolderName: String(b.accountHolderName || '').slice(0, 120),
+          accountType:
+            b.accountType === 'Savings' || b.accountType === 'Business Checking'
+              ? b.accountType
+              : 'Checking',
+          accountLast4: String(b.accountLast4 || '').replace(/\D/g, '').slice(-4),
+          routingLast4: String(b.routingLast4 || '').replace(/\D/g, '').slice(-4),
+          country: String(b.country || 'United States').slice(0, 80),
+          swiftBic: b.swiftBic ? String(b.swiftBic).slice(0, 24) : undefined,
+          complianceConsented: Boolean(b.complianceConsented),
+          achConsented: Boolean(b.achConsented),
+          ownershipCertified: Boolean(b.ownershipCertified),
+          signerName: String(b.signerName || '').slice(0, 120),
+          submittedAt: String(b.submittedAt || now).slice(0, 40),
+          status: b.status === 'verified' ? 'verified' : 'micro_deposit_pending',
+        }));
+
+      current.preferences = {
+        language: current.preferences?.language || current.preferredLanguage || 'en',
+        balanceMasked: current.preferences?.balanceMasked ?? false,
+        voiceEnabled: current.preferences?.voiceEnabled ?? true,
+        soundAlerts: current.preferences?.soundAlerts ?? true,
+        emailAlerts: current.preferences?.emailAlerts ?? true,
+        pushAlerts: current.preferences?.pushAlerts ?? true,
+        linkedExternalBanks: sanitizedBanks,
+      };
+    }
+
     current.updatedAt = now;
 
     if (trimmedName !== oldName) {
@@ -2300,6 +2341,15 @@ async function startServer() {
         title: 'Account Password Reset',
         body: 'An executive administrator updated your sign-in password.',
         link: '/dashboard/settings',
+      });
+    }
+
+    if (typeof verifiedExternalBankNotice === 'string' && verifiedExternalBankNotice.trim()) {
+      addNotification(current.uid, {
+        type: 'system',
+        title: 'External Bank Verified & Transactions Enabled',
+        body: verifiedExternalBankNotice.trim().slice(0, 400),
+        link: '/dashboard/accounts',
       });
     }
 

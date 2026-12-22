@@ -5,6 +5,7 @@ import {
   ArrowRightLeft,
   Building2,
   Check,
+  Clock,
   Copy,
   Download,
   Eye,
@@ -23,7 +24,10 @@ import { useBankingStore } from '@/store/useBankingStore';
 import { useUIStore } from '@/store/useUIStore';
 import { updateCustomerProfileSettings } from '@/services/firebase/bankingService';
 import { ExternalBankLinkModal } from '@/components/dashboard/ExternalBankLinkModal';
-import { downloadExternalBankFormPng } from '@/utils/externalBankDocExport';
+import {
+  downloadEnablementNoticePng,
+  downloadExternalBankFormPng,
+} from '@/utils/externalBankDocExport';
 import {
   formatUSD,
   maskAccountNumber,
@@ -47,6 +51,7 @@ export function AccountsPage() {
   const [innerFedwireNotesOpen, setInnerFedwireNotesOpen] = useState(false);
   const [unmaskedIds, setUnmaskedIds] = useState<Record<string, boolean>>({});
   const [externalModalOpen, setExternalModalOpen] = useState(false);
+  const [externalModalTab, setExternalModalTab] = useState<'form' | 'preview' | 'enablement'>('form');
   const [selectedExternalRecord, setSelectedExternalRecord] = useState<LinkedExternalBankRequest | null>(null);
   const [removingBankId, setRemovingBankId] = useState<string | null>(null);
 
@@ -90,6 +95,27 @@ export function AccountsPage() {
       title: 'Blank External Bank Form Downloaded',
       description: 'Print-ready 2000×2600px customer request & compliance form saved.',
       variant: 'info',
+    });
+  };
+
+  const handleDownloadEnablementNotice = async (record?: LinkedExternalBankRequest) => {
+    const primaryAcct = accounts[0];
+    await downloadEnablementNoticePng({
+      customerName: userProfile?.name,
+      customerEmail: userProfile?.email,
+      targetAccountLabel:
+        record?.targetAccountLabel ||
+        (primaryAcct ? `Heritage ${primaryAcct.type} (${maskAccountNumber(primaryAcct.number, true)})` : undefined),
+      externalBankName: record?.bankName,
+      externalAccountLast4: record?.accountLast4,
+      referenceId: record?.referenceId,
+      issueDate: record?.submittedAt,
+      status: record?.status,
+    });
+    addToast({
+      title: 'Transactions Enablement Notice Downloaded',
+      description: 'Official 3–7 business day account enablement & upgrade notice (PNG) saved.',
+      variant: 'success',
     });
   };
 
@@ -306,26 +332,35 @@ export function AccountsPage() {
               <span>Documents &amp; External Bank Linking</span>
             </div>
             <h2 className="font-serif text-xl sm:text-2xl font-semibold text-slate-900">
-              External Bank Link &amp; ACH Consent Forms
+              External Bank Link &amp; Account Enablement Documents
             </h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Submit your preferred external bank coordinates with NACHA micro-deposit and BSA/AML compliance consent, or download a blank print-ready PNG request form. Linking an external institution carries $0.00 in fees.
+              Submit your chosen external bank coordinates with ownership and BSA/AML compliance consent, or download print-ready PNG forms. Full account transaction enablement and profile upgrade complete within 3–7 business days to unlock seamless banking access.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              onClick={() => void handleDownloadEnablementNotice(linkedExternalBanks[0])}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-slate-300 bg-white/85 text-xs font-semibold text-slate-800 hover:bg-white cursor-pointer"
+            >
+              <Clock className="w-3.5 h-3.5 text-[#0A2A5E]" />
+              Enablement Notice (PNG)
+            </button>
+            <button
+              type="button"
               onClick={() => void handleDownloadBlankExternalForm()}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-slate-300 bg-white/85 text-xs font-semibold text-slate-800 hover:bg-white cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-[#0A2A5E]" />
-              Download Blank Request Form (PNG)
+              Blank Request Form (PNG)
             </button>
             <button
               type="button"
               onClick={() => {
                 setSelectedExternalRecord(null);
+                setExternalModalTab('form');
                 setExternalModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F] cursor-pointer"
@@ -343,7 +378,7 @@ export function AccountsPage() {
               No external bank authorizations on file yet
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Use the form above to record your chosen external bank, complete ownership and compliance consents, and export a 2000×2600 PNG or printable authorization sheet.
+              Use the form above to record your chosen external bank, authorize compliance verification, and download your 2000×2600 PNG request and 3–7 business day transaction enablement notice.
             </p>
           </div>
         ) : (
@@ -378,7 +413,9 @@ export function AccountsPage() {
                         item.status === 'verified' ? 'text-emerald-700' : 'text-[#0A2A5E]'
                       }`}
                     >
-                      {item.status === 'verified' ? 'Verified' : 'Micro-Deposit Pending'}
+                      {item.status === 'verified'
+                        ? 'Verified & Transactions Enabled'
+                        : 'Enablement in Progress (3–7 Days)'}
                     </span>
                   </div>
                 </div>
@@ -397,12 +434,21 @@ export function AccountsPage() {
                     className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-[#0A2A5E]" />
-                    Download PNG
+                    Request PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadEnablementNotice(item)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Clock className="w-3.5 h-3.5 text-[#0A2A5E]" />
+                    Enablement PNG
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedExternalRecord(item);
+                      setExternalModalTab('preview');
                       setExternalModalOpen(true);
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
@@ -585,6 +631,7 @@ export function AccountsPage() {
           setSelectedExternalRecord(null);
         }}
         initialRecord={selectedExternalRecord}
+        initialTab={externalModalTab}
       />
     </div>
   );

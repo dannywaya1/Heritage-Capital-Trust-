@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Building2,
   CheckCircle2,
+  Clock,
   Download,
   FileText,
   Landmark,
@@ -15,15 +16,19 @@ import { useUIStore } from '@/store/useUIStore';
 import { updateCustomerProfileSettings } from '@/services/firebase/bankingService';
 import type { LinkedExternalBankRequest } from '@/types/banking';
 import { maskAccountNumber } from '@/utils/format';
-import { downloadExternalBankFormPng } from '@/utils/externalBankDocExport';
+import {
+  downloadEnablementNoticePng,
+  downloadExternalBankFormPng,
+} from '@/utils/externalBankDocExport';
 
 interface ExternalBankLinkModalProps {
   open: boolean;
   onClose: () => void;
   initialRecord?: LinkedExternalBankRequest | null;
+  initialTab?: ModalTab;
 }
 
-type ModalTab = 'form' | 'preview';
+type ModalTab = 'form' | 'preview' | 'enablement';
 
 function buildReferenceId(): string {
   const year = new Date().getFullYear();
@@ -35,6 +40,7 @@ export function ExternalBankLinkModal({
   open,
   onClose,
   initialRecord = null,
+  initialTab,
 }: ExternalBankLinkModalProps) {
   const userProfile = useAuthStore((s) => s.userProfile);
   const setUserProfile = useAuthStore((s) => s.setUserProfile);
@@ -64,7 +70,7 @@ export function ExternalBankLinkModal({
 
     if (initialRecord) {
       setActiveRecord(initialRecord);
-      setTab('preview');
+      setTab(initialTab || 'preview');
       setTargetAccountId(initialRecord.targetAccountId);
       setBankName(initialRecord.bankName);
       setAccountHolderName(initialRecord.accountHolderName);
@@ -82,7 +88,7 @@ export function ExternalBankLinkModal({
 
     const defaultAcct = accounts[0];
     setActiveRecord(null);
-    setTab('form');
+    setTab(initialTab || 'form');
     setTargetAccountId(defaultAcct?.accountId || '');
     setBankName('');
     setAccountHolderName(userProfile?.name || '');
@@ -95,7 +101,7 @@ export function ExternalBankLinkModal({
     setAchConsented(false);
     setComplianceConsented(false);
     setSignerName(userProfile?.name || '');
-  }, [open, initialRecord, accounts, userProfile?.name]);
+  }, [open, initialRecord, initialTab, accounts, userProfile?.name]);
 
   const selectedHctAccount = useMemo(
     () => accounts.find((a) => a.accountId === targetAccountId) || accounts[0],
@@ -176,7 +182,7 @@ export function ExternalBankLinkModal({
     if (!ownershipCertified || !achConsented || !complianceConsented) {
       addToast({
         title: 'Compliance & ACH Consent Required',
-        description: 'Please confirm all three ownership, ACH micro-deposit, and compliance acknowledgments.',
+        description: 'Please confirm all three ownership, ACH verification, and compliance acknowledgments.',
         variant: 'error',
       });
       return;
@@ -234,10 +240,10 @@ export function ExternalBankLinkModal({
       });
 
       setActiveRecord(newRecord);
-      setTab('preview');
+      setTab('enablement');
       addToast({
         title: 'External Bank Authorization Saved',
-        description: `${newRecord.bankName} (••••${newRecord.accountLast4}) recorded for micro-deposit verification.`,
+        description: `${newRecord.bankName} (••••${newRecord.accountLast4}) submitted. Account transactions enablement scheduled for 3–7 business days.`,
         variant: 'success',
       });
     } catch (err) {
@@ -290,6 +296,31 @@ export function ExternalBankLinkModal({
     }
   };
 
+  const handleDownloadEnablementPng = async () => {
+    setExporting(true);
+    try {
+      await downloadEnablementNoticePng({
+        customerName: userProfile?.name,
+        customerEmail: userProfile?.email,
+        targetAccountLabel: previewRecord.targetAccountLabel || targetAccountLabel,
+        externalBankName: previewRecord.bankName || undefined,
+        externalAccountLast4: previewRecord.accountLast4 || undefined,
+        referenceId: previewRecord.referenceId && previewRecord.referenceId !== 'DRAFT-PREVIEW'
+          ? previewRecord.referenceId
+          : undefined,
+        issueDate: previewRecord.submittedAt,
+        status: previewRecord.status,
+      });
+      addToast({
+        title: 'Enablement Notice PNG Downloaded',
+        description: 'Account Transactions Enablement & Upgrade Notice (3–7 business days) saved.',
+        variant: 'success',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <AnimatePresence>
       {open && (
@@ -311,10 +342,10 @@ export function ExternalBankLinkModal({
             <div className="hct-hero-gradient text-white px-5 sm:px-6 py-4 flex items-center justify-between gap-3 shrink-0 no-print">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F3D878]">
-                  External Bank Linking &amp; ACH Consent
+                  External Bank Linking &amp; Account Enablement
                 </p>
                 <h2 className="font-serif text-xl sm:text-2xl font-semibold truncate">
-                  Customer Account Link Request
+                  Customer Account Documents &amp; Upgrade Center
                 </h2>
               </div>
               <button
@@ -329,7 +360,7 @@ export function ExternalBankLinkModal({
 
             {/* Sub-navigation Tabs */}
             <div className="px-5 sm:px-6 py-3 border-b border-slate-200/80 bg-white/75 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setTab('form')}
@@ -339,7 +370,7 @@ export function ExternalBankLinkModal({
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
-                  Fill Request &amp; Consent
+                  Request &amp; Consent Form
                 </button>
                 <button
                   type="button"
@@ -350,7 +381,18 @@ export function ExternalBankLinkModal({
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
-                  Document Preview &amp; Export
+                  Bank Link Document
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('enablement')}
+                  className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    tab === 'enablement'
+                      ? 'bg-[#0A2A5E] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  Transactions Enablement Notice
                 </button>
               </div>
               <button
@@ -360,18 +402,18 @@ export function ExternalBankLinkModal({
                 className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5 text-[#0A2A5E]" />
-                Blank Fillable Form (PNG)
+                Blank Form (PNG)
               </button>
             </div>
 
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-5 sm:p-6">
-              {tab === 'form' ? (
+              {tab === 'form' && (
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <div className="rounded-xl bg-slate-50 border border-slate-200/90 p-4 flex items-start gap-3 text-xs text-slate-700">
                     <ShieldCheck className="w-4 h-4 text-[#0A2A5E] shrink-0 mt-0.5" />
                     <p className="leading-relaxed">
-                      Specify your preferred external bank to authorize ACH micro-deposit verification with your Heritage Capital Trust USD account. Heritage Capital Trust charges <strong className="text-slate-900">$0.00</strong> to link external institutions, and stored records retain only masked last-4 account digits.
+                      Enter your designated external financial institution details to authorize ACH micro-deposit verification and complete your account upgrade. Account transaction enablement completes within <strong className="text-slate-900">3–7 business days</strong> to unlock seamless full-service banking access, and saved records retain only masked last-4 digits.
                     </p>
                   </div>
 
@@ -524,7 +566,7 @@ export function ExternalBankLinkModal({
                         className="mt-0.5 w-4 h-4 accent-[#0A2A5E] shrink-0"
                       />
                       <span className="text-xs text-slate-700 leading-relaxed">
-                        <strong className="text-slate-900">Account Ownership Certification:</strong> I certify that I am an authorized owner or signatory of this external bank account and all details match my official bank records.
+                        <strong className="text-slate-900">Account Ownership Certification:</strong> I certify that I am an authorized owner or signatory of this external bank account and all details match official institution records.
                       </span>
                     </label>
                     <label className="flex items-start gap-3 p-3.5 min-h-[44px] rounded-xl border border-slate-200 bg-white/80 cursor-pointer hover:bg-white">
@@ -535,7 +577,7 @@ export function ExternalBankLinkModal({
                         className="mt-0.5 w-4 h-4 accent-[#0A2A5E] shrink-0"
                       />
                       <span className="text-xs text-slate-700 leading-relaxed">
-                        <strong className="text-slate-900">NACHA ACH Micro-Deposit Authorization:</strong> I authorize Heritage Capital Trust N.A. to send two small micro-deposits (and offsetting debits) within 1–3 business days to verify connectivity. No linking fee applies.
+                        <strong className="text-slate-900">ACH Verification &amp; Account Enablement Authorization:</strong> I authorize Heritage Capital Trust N.A. to verify connectivity via standard NACHA micro-deposits and complete full transaction enablement within 3–7 business days.
                       </span>
                     </label>
                     <label className="flex items-start gap-3 p-3.5 min-h-[44px] rounded-xl border border-slate-200 bg-white/80 cursor-pointer hover:bg-white">
@@ -572,7 +614,7 @@ export function ExternalBankLinkModal({
                       onClick={() => setTab('preview')}
                       className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5" /> Preview Document
+                      <FileText className="w-3.5 h-3.5" /> Preview Documents
                     </button>
                     <button
                       type="submit"
@@ -580,12 +622,14 @@ export function ExternalBankLinkModal({
                       className="inline-flex items-center gap-2 px-5 py-2 min-h-[44px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F] cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4 text-[#F3D878]" />
-                      {saving ? 'Saving Authorization...' : 'Submit & Save Linked Bank Consent'}
+                      {saving ? 'Saving Authorization...' : 'Submit & Save Authorization'}
                     </button>
                   </div>
                 </form>
-              ) : (
-                /* Print-Ready Authorization Sheet Preview */
+              )}
+
+              {tab === 'preview' && (
+                /* Print-Ready External Bank Link Authorization Preview */
                 <div className="space-y-4">
                   <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 shadow-sm text-slate-900 space-y-6">
                     {/* Letterhead */}
@@ -635,7 +679,7 @@ export function ExternalBankLinkModal({
                         <div className="sm:text-right">
                           <span className="text-slate-500">Status:</span>{' '}
                           <span className="font-semibold text-[#0A2A5E]">
-                            {previewRecord.status === 'verified' ? 'Verified' : 'Micro-Deposit Pending'}
+                            {previewRecord.status === 'verified' ? 'Verified' : 'Enablement in Progress (3–7 Days)'}
                           </span>
                         </div>
                       </div>
@@ -656,8 +700,8 @@ export function ExternalBankLinkModal({
                           <span className="font-semibold">{previewRecord.targetAccountLabel || '—'}</span>
                         </p>
                         <p>
-                          <span className="text-slate-500">Linking Fee:</span>{' '}
-                          <span className="font-semibold text-emerald-700">$0.00 USD</span>
+                          <span className="text-slate-500">Upgrade Timeline:</span>{' '}
+                          <span className="font-semibold text-[#0A2A5E]">3–7 Business Days</span>
                         </p>
                       </div>
 
@@ -695,7 +739,7 @@ export function ExternalBankLinkModal({
                           [{previewRecord.ownershipCertified ? '✓' : ' '}] Account ownership and authorized signatory certification confirmed.
                         </p>
                         <p>
-                          [{previewRecord.achConsented ? '✓' : ' '}] NACHA ACH micro-deposit verification authorized ($0.00 linking fee).
+                          [{previewRecord.achConsented ? '✓' : ' '}] NACHA ACH connectivity verification &amp; 3–7 business day enablement authorized.
                         </p>
                         <p>
                           [{previewRecord.complianceConsented ? '✓' : ' '}] BSA / AML and regulatory screening consent acknowledged.
@@ -742,7 +786,139 @@ export function ExternalBankLinkModal({
                         className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F] cursor-pointer disabled:opacity-50"
                       >
                         <Download className="w-3.5 h-3.5 text-[#F3D878]" />
-                        {exporting ? 'Generating PNG...' : 'Download PNG (2000×2600)'}
+                        {exporting ? 'Generating PNG...' : 'Download Request PNG'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {tab === 'enablement' && (
+                /* Print-Ready Account Transactions Enablement & Upgrade Notice */
+                <div className="space-y-4">
+                  <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 shadow-sm text-slate-900 space-y-6">
+                    {/* Letterhead */}
+                    <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-[#D4AF37]">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-12 rounded-lg bg-gradient-to-b from-[#1E4B8F] to-[#0A2A5E] border border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-serif font-bold text-sm shrink-0">
+                          HCT
+                        </div>
+                        <div>
+                          <h3 className="font-serif text-lg sm:text-xl font-bold text-[#0A2A5E]">
+                            Heritage Capital Trust
+                          </h3>
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#B68D1F]">
+                            Private Banking · Account Upgrade &amp; Enablement Division
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-left sm:text-right text-[11px] text-slate-500 leading-relaxed">
+                        <p>400 Heritage Tower</p>
+                        <p>Financial District, New York, NY 10005</p>
+                        <p>Official Client Notice · USD Standard</p>
+                      </div>
+                    </div>
+
+                    {/* Title & Meta */}
+                    <div>
+                      <h4 className="font-serif text-lg font-bold text-[#0A2A5E]">
+                        ACCOUNT TRANSACTIONS ENABLEMENT &amp; UPGRADE NOTICE
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Outbound Transaction Activation &amp; Full-Service Account Upgrade Confirmation
+                      </p>
+                      <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                        <div>
+                          <span className="text-slate-500">Notice Ref:</span>{' '}
+                          <span className="font-mono font-semibold text-slate-900">
+                            {previewRecord.referenceId && previewRecord.referenceId !== 'DRAFT-PREVIEW'
+                              ? previewRecord.referenceId
+                              : `HCT-ENBL-${new Date().getFullYear()}-01`}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Issue Date:</span>{' '}
+                          <span className="font-semibold text-slate-900">
+                            {new Date(previewRecord.submittedAt || Date.now()).toLocaleDateString('en-US', {
+                              year: 'numeric',
+                              month: 'short',
+                              day: 'numeric',
+                            })}
+                          </span>
+                        </div>
+                        <div className="sm:text-right flex items-center sm:justify-end gap-1 font-semibold text-[#0A2A5E]">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>
+                            {previewRecord.status === 'verified'
+                              ? 'Upgrade Complete · Enabled'
+                              : '3–7 Business Days'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Notice Body */}
+                    <div className="space-y-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                      <p className="font-serif font-semibold text-slate-900">
+                        Dear {userProfile?.name || 'Valued Client'},
+                      </p>
+                      <p>
+                        This notice confirms that your Heritage Capital Trust profile is queued for full <strong className="text-slate-900">Account Transactions Enablement and capability upgrade</strong>. Upon verification of your external banking details and compliance acknowledgments, account transactions will be enabled within <strong className="text-[#0A2A5E]">3–7 business days</strong> to complete your account upgrade and unlock seamless access across all banking services.
+                      </p>
+                      <p>
+                        Once enablement completes, you will receive an automated confirmation alert and uninterrupted access to outbound ACH transfers, external bank funding, wire settlements, scheduled payments, and treasury management controls.
+                      </p>
+                    </div>
+
+                    {/* Timeline Milestones */}
+                    <div className="space-y-2 text-xs">
+                      <p className="font-semibold uppercase tracking-wide text-[#0A2A5E]">
+                        3–7 Business Day Enablement Milestones
+                      </p>
+                      <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2 text-slate-700">
+                        <p>
+                          <strong className="text-slate-900">Stage 1 (Days 1–2):</strong> External institution coordinates and account holder verification.
+                        </p>
+                        <p>
+                          <strong className="text-slate-900">Stage 2 (Days 2–4):</strong> NACHA micro-deposit connectivity check and standard BSA/AML compliance screening.
+                        </p>
+                        <p>
+                          <strong className="text-slate-900">Stage 3 (Days 3–7):</strong> Full account upgrade finalized and outbound transaction rails enabled for seamless banking use.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                      <span>Notice HCT-ENBL-02 · Heritage Capital Trust N.A.</span>
+                      <span>Account Covered: {previewRecord.targetAccountLabel || targetAccountLabel}</span>
+                    </div>
+                  </div>
+
+                  {/* Export Action Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 no-print">
+                    <button
+                      type="button"
+                      onClick={() => setTab('preview')}
+                      className="px-4 py-2 min-h-[44px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      ← View Bank Link Form
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => void handleDownloadEnablementPng()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg bg-[#0A2A5E] text-white text-xs font-semibold hover:bg-[#1E4B8F] cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#F3D878]" />
+                        {exporting ? 'Generating PNG...' : 'Download Enablement Notice (PNG)'}
                       </button>
                     </div>
                   </div>

@@ -39,6 +39,7 @@ import type {
   AccountTier,
   BankAccount,
   KycStatus,
+  LinkedExternalBankRequest,
   LoanRecord,
   PendingLoan,
   PendingSignup,
@@ -731,6 +732,7 @@ export async function adminEditUser(params: {
             tier: params.tier || current.tier || 'Private',
             status: params.status,
             role: params.role,
+            kycStatus: params.kycStatus || current.kycStatus || 'approved',
             accounts,
             updatedAt: serverTimestamp(),
           };
@@ -771,6 +773,84 @@ export async function adminEditUser(params: {
             summary: `Updated ${trimmedName} (status: ${params.status}, role: ${params.role}${balanceDeltaTotal !== 0 ? `, delta: $${balanceDeltaTotal.toFixed(2)}` : ''})`.slice(0, 390),
             beforeState: JSON.stringify({ status: current.status, role: current.role }),
             afterState: JSON.stringify({ status: params.status, role: params.role, balanceDeltaTotal }),
+            timestamp: serverTimestamp(),
+          });
+        });
+      }
+    } catch (error) {
+      if (!hasAdminBackendToken()) {
+        handleFirestoreError(error, OperationType.UPDATE, `users/${params.targetUser.uid}`);
+      }
+    }
+  }
+
+  notifyAdminSync();
+}
+
+export async function adminUpdateUserLinkedExternalBanks(params: {
+  targetUser: UserProfile;
+  linkedExternalBanks: LinkedExternalBankRequest[];
+  auditSummary: string;
+  verifiedNotice?: string;
+  actor: AdminActor;
+}): Promise<void> {
+  if (hasAdminBackendToken()) {
+    await apiRequest(`/api/admin/users/${encodeURIComponent(params.targetUser.uid)}`, {
+      method: 'PATCH',
+      includeAdminToken: true,
+      body: {
+        name: params.targetUser.name,
+        email: params.targetUser.email,
+        status: params.targetUser.status,
+        role: params.targetUser.role,
+        linkedExternalBanks: params.linkedExternalBanks,
+        ...(params.verifiedNotice ? { verifiedExternalBankNotice: params.verifiedNotice } : {}),
+      },
+    });
+  }
+
+  if (hasFirebaseAuth()) {
+    try {
+      const existingSnap = await getDoc(doc(db, 'users', params.targetUser.uid));
+      if (existingSnap.exists()) {
+        await runTransaction(db, async (tx) => {
+          const userRef = doc(db, 'users', params.targetUser.uid);
+          const userSnap = await tx.get(userRef);
+          if (!userSnap.exists()) return;
+          const current = userSnap.data() as UserProfile;
+
+          const nextPreferences = {
+            language: current.preferredLanguage || 'en',
+            balanceMasked: current.preferences?.balanceMasked ?? false,
+            voiceEnabled: current.preferences?.voiceEnabled ?? true,
+            emailAlerts: current.preferences?.emailAlerts ?? true,
+            pushAlerts: current.preferences?.pushAlerts ?? true,
+            ...current.preferences,
+            linkedExternalBanks: params.linkedExternalBanks.slice(0, 10),
+          };
+
+          tx.update(userRef, {
+            preferences: nextPreferences,
+            updatedAt: serverTimestamp(),
+          });
+
+          if (params.verifiedNotice) {
+            tx.set(doc(db, 'notifications', current.uid, 'items', makeId('notif')), {
+              type: 'system',
+              title: 'External Bank Verified & Transactions Enabled',
+              body: params.verifiedNotice.slice(0, 480),
+              read: false,
+              link: '/dashboard/accounts',
+              createdAt: serverTimestamp(),
+            });
+          }
+
+          tx.set(doc(db, 'audit_logs', makeId('audit')), {
+            adminId: params.actor.uid,
+            adminEmail: params.actor.email,
+            action: 'manage_external_banks',
+            target: current.uid,
+            summary: params.auditSummary.slice(0, 390),
             timestamp: serverTimestamp(),
           });
         });

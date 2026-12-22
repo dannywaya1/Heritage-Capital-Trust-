@@ -60,6 +60,7 @@ import {
   adminUpdateLoanTerms,
   adminUpdatePlatformSettings,
   adminUpdateTransaction,
+  adminUpdateUserLinkedExternalBanks,
 } from '@/services/firebase/adminService';
 import { JOAN_CANONICAL_EMAIL, KEANU_CANONICAL_EMAIL, sendSupportMessage } from '@/services/firebase/bankingService';
 import { BrandMark } from '@/components/BrandMark';
@@ -68,11 +69,16 @@ import { useAdminStore } from '@/store/useAdminStore';
 import { useBankingStore } from '@/store/useBankingStore';
 import { useUIStore } from '@/store/useUIStore';
 import { downloadCSV, formatCompactUSD, formatDateLocalized, formatUSD } from '@/utils/format';
+import {
+  downloadEnablementNoticePng,
+  downloadExternalBankFormPng,
+} from '@/utils/externalBankDocExport';
 import type {
   AccountTier,
   ChatMessage,
   ChatSession,
   KycStatus,
+  LinkedExternalBankRequest,
   LoanRecord,
   PendingLoan,
   PendingSignup,
@@ -599,6 +605,92 @@ export function AdminDashboardPage() {
       addToast({ title: 'Card Updated', description: `Card *${card.last4} limits synced.`, variant: 'success' });
     } catch (err) {
       addToast({ title: 'Card Update Failed', description: err instanceof Error ? err.message : 'Error.', variant: 'error' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleExternalBankStatus = async (record: LinkedExternalBankRequest) => {
+    if (!editUserTarget) return;
+    const nextStatus: LinkedExternalBankRequest['status'] =
+      record.status === 'verified' ? 'micro_deposit_pending' : 'verified';
+    const existingList = editUserTarget.preferences?.linkedExternalBanks || [];
+    const nextList = existingList.map((item) =>
+      item.id === record.id ? { ...item, status: nextStatus } : item
+    );
+
+    setBusyId(`ext_${record.id}`);
+    try {
+      await adminUpdateUserLinkedExternalBanks({
+        targetUser: editUserTarget,
+        linkedExternalBanks: nextList,
+        auditSummary: `Set external bank ${record.bankName} (••••${record.accountLast4}) for ${editUserTarget.name} to ${nextStatus}`,
+        verifiedNotice:
+          nextStatus === 'verified'
+            ? `${record.bankName} (••••${record.accountLast4}) has been verified and your Heritage Capital Trust account transactions upgrade is now enabled.`
+            : undefined,
+        actor,
+      });
+      setEditUserTarget({
+        ...editUserTarget,
+        preferences: {
+          language: editUserTarget.preferredLanguage || 'en',
+          balanceMasked: editUserTarget.preferences?.balanceMasked ?? false,
+          voiceEnabled: editUserTarget.preferences?.voiceEnabled ?? true,
+          ...editUserTarget.preferences,
+          linkedExternalBanks: nextList,
+        },
+      });
+      addToast({
+        title: nextStatus === 'verified' ? 'External Bank Verified & Enabled' : 'Set to Pending (3–7 Days)',
+        description: `${record.bankName} (••••${record.accountLast4}) updated in Firestore & directory.`,
+        variant: nextStatus === 'verified' ? 'success' : 'info',
+      });
+    } catch (err) {
+      addToast({
+        title: 'External Bank Update Failed',
+        description: err instanceof Error ? err.message : 'Unable to update external bank record.',
+        variant: 'error',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRemoveExternalBankForUser = async (record: LinkedExternalBankRequest) => {
+    if (!editUserTarget) return;
+    const existingList = editUserTarget.preferences?.linkedExternalBanks || [];
+    const nextList = existingList.filter((item) => item.id !== record.id);
+
+    setBusyId(`ext_del_${record.id}`);
+    try {
+      await adminUpdateUserLinkedExternalBanks({
+        targetUser: editUserTarget,
+        linkedExternalBanks: nextList,
+        auditSummary: `Removed external bank ${record.bankName} (••••${record.accountLast4}) from ${editUserTarget.name}`,
+        actor,
+      });
+      setEditUserTarget({
+        ...editUserTarget,
+        preferences: {
+          language: editUserTarget.preferredLanguage || 'en',
+          balanceMasked: editUserTarget.preferences?.balanceMasked ?? false,
+          voiceEnabled: editUserTarget.preferences?.voiceEnabled ?? true,
+          ...editUserTarget.preferences,
+          linkedExternalBanks: nextList,
+        },
+      });
+      addToast({
+        title: 'External Bank Removed',
+        description: `${record.bankName} removed from ${editUserTarget.name}.`,
+        variant: 'info',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Removal Failed',
+        description: err instanceof Error ? err.message : 'Unable to remove external bank.',
+        variant: 'error',
+      });
     } finally {
       setBusyId(null);
     }
@@ -1725,6 +1817,11 @@ export function AdminDashboardPage() {
                                   {u.hasPassword ? 'Password Configured' : 'No Password Set'}
                                 </span>
                                 {u.kycStatus && <span className="capitalize">KYC: {u.kycStatus}</span>}
+                                {(u.preferences?.linkedExternalBanks?.length || 0) > 0 && (
+                                  <span className="text-[#0A2A5E] font-semibold">
+                                    · {u.preferences?.linkedExternalBanks?.length} External Bank{u.preferences?.linkedExternalBanks?.length === 1 ? '' : 's'}
+                                  </span>
+                                )}
                               </div>
                             </div>
 
@@ -1864,6 +1961,11 @@ export function AdminDashboardPage() {
                                     </span>
                                     {u.passwordUpdatedAt && (
                                       <span>Reset {formatDateLocalized(u.passwordUpdatedAt)}</span>
+                                    )}
+                                    {(u.preferences?.linkedExternalBanks?.length || 0) > 0 && (
+                                      <span className="text-[#0A2A5E] font-semibold">
+                                        · {u.preferences?.linkedExternalBanks?.length} External Bank{u.preferences?.linkedExternalBanks?.length === 1 ? '' : 's'}
+                                      </span>
                                     )}
                                   </div>
                                 </td>
@@ -3175,6 +3277,117 @@ export function AdminDashboardPage() {
                         placeholder="Reason for balance adjustment (logged to client ledger)"
                         className="w-full px-3 py-2 min-h-[40px] border border-slate-300 rounded-lg"
                       />
+                    </div>
+
+                    {/* Linked External Banks & Enablement Requests Management */}
+                    <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-semibold text-slate-900">
+                          External Bank Links &amp; Enablement Requests ({editUserTarget.preferences?.linkedExternalBanks?.length || 0})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadEnablementNoticePng({
+                              customerName: editUserTarget.name,
+                              customerEmail: editUserTarget.email,
+                              targetAccountLabel: editUserTarget.accounts?.[0]
+                                ? `Heritage ${editUserTarget.accounts[0].type} (${editUserTarget.accounts[0].number})`
+                                : undefined,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-[#0A2A5E] hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" /> Enablement Notice (PNG)
+                        </button>
+                      </div>
+
+                      {!editUserTarget.preferences?.linkedExternalBanks?.length ? (
+                        <p className="text-[11px] text-slate-500 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          No external bank linking or transaction enablement documents submitted by this user yet.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {editUserTarget.preferences.linkedExternalBanks.map((ext) => (
+                            <div
+                              key={ext.id}
+                              className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                            >
+                              <div className="space-y-0.5 min-w-0">
+                                <p className="font-semibold text-slate-900 truncate">
+                                  {ext.bankName} · {ext.accountType} (••••{ext.accountLast4})
+                                </p>
+                                <p className="text-[11px] text-slate-500 font-mono">
+                                  {ext.referenceId} · ABA •••••{ext.routingLast4} · Signer: {ext.signerName}
+                                </p>
+                                <p
+                                  className={`text-[11px] font-semibold ${
+                                    ext.status === 'verified' ? 'text-emerald-700' : 'text-[#0A2A5E]'
+                                  }`}
+                                >
+                                  {ext.status === 'verified'
+                                    ? 'Verified & Transactions Enabled'
+                                    : 'Enablement in Progress (3–7 Business Days)'}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={busyId === `ext_${ext.id}`}
+                                  onClick={() => void handleToggleExternalBankStatus(ext)}
+                                  className={`px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                    ext.status === 'verified'
+                                      ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                      : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                  }`}
+                                >
+                                  {ext.status === 'verified' ? 'Set Pending' : 'Verify & Enable'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void downloadExternalBankFormPng({
+                                      mode: 'filled',
+                                      customerName: editUserTarget.name,
+                                      customerEmail: editUserTarget.email,
+                                      record: ext,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  Request PNG
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void downloadEnablementNoticePng({
+                                      customerName: editUserTarget.name,
+                                      customerEmail: editUserTarget.email,
+                                      targetAccountLabel: ext.targetAccountLabel,
+                                      externalBankName: ext.bankName,
+                                      externalAccountLast4: ext.accountLast4,
+                                      referenceId: ext.referenceId,
+                                      issueDate: ext.submittedAt,
+                                      status: ext.status,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  Notice PNG
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === `ext_del_${ext.id}`}
+                                  onClick={() => void handleRemoveExternalBankForUser(ext)}
+                                  className="px-2.5 py-1.5 min-h-[36px] rounded-lg border border-rose-200 bg-rose-50 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
